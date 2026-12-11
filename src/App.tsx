@@ -4,11 +4,37 @@ import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ShopProvider, useShop } from './context/ShopContext';
 import { Navbar } from './components/Navbar';
+import { WorkspaceToolbar } from './components/WorkspaceToolbar';
 import { OverviewLanding } from './components/OverviewLanding';
 import { DailyPlanView } from './components/DailyPlanView';
 import { VoiceChatView } from './components/VoiceChatView';
 import { StockLedgerView } from './components/StockLedgerView';
+import { SmartBillingView } from './components/SmartBillingView';
+import { AIAdvisorView } from './components/AIAdvisorView';
+import { UdhaarCRMView } from './components/UdhaarCRMView';
+import { SupplierHubView } from './components/SupplierHubView';
+import { ShopSimulatorView } from './components/ShopSimulatorView';
+import { OfflineIndicator } from './components/PWAControls';
 import { SplashScreen } from './components/SplashScreen';
+
+function ModuleFrame({
+  breadcrumb,
+  title,
+  subtitle,
+  children,
+}: {
+  breadcrumb: string;
+  title: string;
+  subtitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="pb-24 md:pb-12">
+      <WorkspaceToolbar breadcrumb={breadcrumb} title={title} subtitle={subtitle} />
+      <div className="mx-auto max-w-[1380px] px-4 pt-5 sm:px-6 lg:px-8">{children}</div>
+    </div>
+  );
+}
 
 function MainShell() {
   const { activeTab, authError, clearAuthError, toastMessage, language } = useShop();
@@ -56,6 +82,71 @@ function MainShell() {
               {activeTab === 'plan' && <DailyPlanView />}
               {activeTab === 'chat' && <VoiceChatView />}
               {activeTab === 'stock' && <StockLedgerView />}
+              {activeTab === 'billing' && (
+                <ModuleFrame
+                  breadcrumb={language === 'hi' ? 'POS बिलिंग' : 'Smart POS'}
+                  title={language === 'hi' ? 'स्मार्ट GST बिलिंग' : 'Smart POS Billing'}
+                  subtitle={
+                    language === 'hi'
+                      ? 'बारकोड स्कैन · CGST/SGST · WhatsApp रसीद'
+                      : 'Barcode Scan · GST Invoices · Auto FEFO Stock Deduction'
+                  }
+                >
+                  <SmartBillingView />
+                </ModuleFrame>
+              )}
+              {activeTab === 'advisor' && (
+                <ModuleFrame
+                  breadcrumb={language === 'hi' ? 'AI एडवाइज़र' : 'AI Intelligence'}
+                  title={language === 'hi' ? 'AI बिज़नेस एडवाइज़र' : 'AI Business Advisor'}
+                  subtitle={
+                    language === 'hi'
+                      ? 'मुनाफा विश्लेषण · डिमांड फोरकास्ट · स्टॉक ऑडिट'
+                      : 'Profit Insights · Predictive Inventory · Anomaly Audit Trail'
+                  }
+                >
+                  <AIAdvisorView />
+                </ModuleFrame>
+              )}
+              {activeTab === 'crm' && (
+                <ModuleFrame
+                  breadcrumb={language === 'hi' ? 'उधार CRM' : 'Udhaar CRM'}
+                  title={language === 'hi' ? 'उधार और ग्राहक CRM' : 'Udhaar & Customer CRM'}
+                  subtitle={
+                    language === 'hi'
+                      ? 'क्रेडिट खाता · WhatsApp रिमाइंडर · लॉयल्टी पॉइंट्स'
+                      : 'Credit Ledger · WhatsApp Reminders · Loyalty Rewards'
+                  }
+                >
+                  <UdhaarCRMView />
+                </ModuleFrame>
+              )}
+              {activeTab === 'suppliers' && (
+                <ModuleFrame
+                  breadcrumb={language === 'hi' ? 'सप्लायर हब' : 'Suppliers & PO'}
+                  title={language === 'hi' ? 'सप्लायर इंटेलिजेंस' : 'Supplier Intelligence'}
+                  subtitle={
+                    language === 'hi'
+                      ? 'सप्लायर डेटाबेस · परचेज़ ऑर्डर · खरीद मूल्य इतिहास'
+                      : 'Vendor Database · Smart Reorder Lists · Purchase Orders'
+                  }
+                >
+                  <SupplierHubView />
+                </ModuleFrame>
+              )}
+              {activeTab === 'simulator' && (
+                <ModuleFrame
+                  breadcrumb={language === 'hi' ? 'सिमुलेटर' : 'Shop Simulator'}
+                  title={language === 'hi' ? 'शॉप प्रॉफिट सिमुलेटर' : 'Shop What-If Simulator'}
+                  subtitle={
+                    language === 'hi'
+                      ? 'डिस्काउंट व कीमत बदलाव का अनुमानित असर'
+                      : 'Forecast vs Actuals Sandbox · Discounts & Pricing Impact'
+                  }
+                >
+                  <ShopSimulatorView />
+                </ModuleFrame>
+              )}
             </motion.div>
           </AnimatePresence>
         </main>
@@ -66,17 +157,20 @@ function MainShell() {
             <span>
               © {new Date().getFullYear()} Dukaan Dost ·{' '}
               {language === 'hi'
-                ? 'किराना, डेयरी और मेडिकल के लिए स्मार्ट स्टॉक और एक्सपायरी ट्रैकिंग'
-                : 'Smart stock & expiry tracking for local kirana, dairy & medical stores'}
+                ? 'भारतीय दुकानों के लिए स्मार्ट AI रिटेल प्लेटफॉर्म'
+                : 'AI-Powered Smart Retail Management Platform for Indian Local Shops'}
             </span>
             <span>
               {language === 'hi'
-                ? 'हिंदी वॉइस · बिल OCR · ₹ INR हिसाब'
-                : 'Hindi Voice · Bill OCR · ₹ INR Ledger'}
+                ? 'AI वॉइस · GST POS · FEFO एक्सपायरी · उधार CRM · ऑफ़लाइन PWA'
+                : 'AI Voice · GST POS · FEFO Expiry · Udhaar CRM · Offline PWA'}
             </span>
           </div>
         </footer>
       </div>
+
+      {/* Offline & Background Sync Indicator */}
+      <OfflineIndicator />
 
       {/* Crisp Obsidian & Teal Toast Confirmation */}
       <AnimatePresence>

@@ -222,3 +222,76 @@ export const AnimatedTooltip: React.FC<AnimatedTooltipProps> = ({
     </div>
   );
 };
+
+/* -------------------------------------------------------------------------- */
+/* 4. AnimatedCounter — smooth spring-interpolated KPI number counter         */
+/* -------------------------------------------------------------------------- */
+interface AnimatedCounterProps {
+  value: number;
+  prefix?: string;
+  suffix?: string;
+  className?: string;
+}
+
+export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
+  value,
+  prefix = '',
+  suffix = '',
+  className = '',
+}) => {
+  const prefersReduced = useReducedMotion();
+  const [display, setDisplay] = React.useState(value);
+  const prevRef = useRef(value);
+
+  React.useEffect(() => {
+    if (prefersReduced) {
+      setDisplay(value);
+      prevRef.current = value;
+      return;
+    }
+    const startVal = prevRef.current;
+    const endVal = value;
+    if (startVal === endVal) return;
+
+    const duration = 420;
+    const startTime = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const current = Math.round(startVal + (endVal - startVal) * eased);
+      setDisplay(current);
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        prevRef.current = endVal;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value, prefersReduced]);
+
+  return (
+    <span className={`tabular-nums ${className}`}>
+      {prefix}
+      {display.toLocaleString('en-IN')}
+      {suffix}
+    </span>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 5. SkeletonCard — clean dark/light loading skeleton                        */
+/* -------------------------------------------------------------------------- */
+export const SkeletonCard: React.FC<{ className?: string }> = ({ className = 'h-28' }) => (
+  <div
+    className={`animate-pulse rounded-[16px] border border-slate-200 dark:border-[#24292E] bg-slate-100/80 dark:bg-[#15181C] p-5 ${className}`}
+  >
+    <div className="h-3 w-24 rounded bg-slate-200 dark:bg-[#23282E]" />
+    <div className="mt-4 h-7 w-32 rounded bg-slate-200 dark:bg-[#2A3038]" />
+    <div className="mt-3 h-2.5 w-40 rounded bg-slate-200/80 dark:bg-[#1E2228]" />
+  </div>
+);
+

@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ChevronDown,
+  ChevronUp,
+  Layers,
   Minus,
   PackagePlus,
   Plus,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,6 +21,7 @@ import {
   lookupShelfLife,
   SHELF_LIFE_TABLE,
 } from '../data/shelfLife';
+import { getNormalizedBatches } from '../lib/analytics';
 import { ItemCategory } from '../types/shop';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
@@ -35,12 +40,14 @@ const CATEGORY_OPTIONS: { id: 'all' | ItemCategory; labelEn: string; labelHi: st
 export const StockLedgerView: React.FC = () => {
   const {
     items,
+    expiryAlerts,
     language,
     globalSearch,
     virtualTodayIso,
     isLoadingData,
     addOrRestockItem,
     recordSale,
+    applyItemDiscount,
     deleteInventoryItem,
     seedStarterStock,
     showToast,
@@ -48,16 +55,28 @@ export const StockLedgerView: React.FC = () => {
 
   const copy = t(language);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ItemCategory>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'expiring' | 'low'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | '3d' | '7d' | '15d' | 'low'>('all');
+  const [expandedBatchesId, setExpandedBatchesId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
   const [formName, setFormName] = useState('');
   const [formQty, setFormQty] = useState('10');
   const [formUnit, setFormUnit] = useState('');
   const [formPrice, setFormPrice] = useState('');
+  const [formBarcode, setFormBarcode] = useState('');
+  const [formGstRate, setFormGstRate] = useState('5');
   const [formCategory, setFormCategory] = useState<ItemCategory>('dairy');
   const [formExpiryIso, setFormExpiryIso] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const tierCounts = useMemo(
+    () => ({
+      d3: expiryAlerts.filter((a) => a.tier === 'expired' || a.tier === '3d').length,
+      d7: expiryAlerts.filter((a) => a.tier === '7d').length,
+      d15: expiryAlerts.filter((a) => a.tier === '15d').length,
+    }),
+    [expiryAlerts]
+  );
 
   const autoShelfPreview = useMemo(() => {
     if (!formName.trim()) return null;
@@ -76,6 +95,7 @@ export const StockLedgerView: React.FC = () => {
           const matchesName = it.name.toLowerCase().includes(q);
           const matchesLocal = it.localName.toLowerCase().includes(q);
           const matchesCat = it.category.toLowerCase().includes(q);
+          const matchesBarcode = (it.barcode || '').toLowerCase().includes(q);
           const matchesAlias =
             !matchesName &&
             !matchesLocal &&
@@ -86,11 +106,13 @@ export const StockLedgerView: React.FC = () => {
                   it.name.toLowerCase().includes(entry.canonicalName.toLowerCase().split(' ')[0])) &&
                 entry.aliases.some((al) => al.includes(q) || q.includes(al))
             );
-          if (!matchesName && !matchesLocal && !matchesCat && !matchesAlias) return false;
+          if (!matchesName && !matchesLocal && !matchesCat && !matchesBarcode && !matchesAlias) return false;
         }
         const daysLeft = diffDaysIso(it.expiryDateIso, virtualTodayIso);
         const daysStock = it.quantity / Math.max(0.5, it.avgDailySales || 1);
-        if (statusFilter === 'expiring' && !(it.quantity > 0 && daysLeft <= 4)) return false;
+        if (statusFilter === '3d' && !(it.quantity > 0 && daysLeft <= 3)) return false;
+        if (statusFilter === '7d' && !(it.quantity > 0 && daysLeft > 3 && daysLeft <= 7)) return false;
+        if (statusFilter === '15d' && !(it.quantity > 0 && daysLeft > 7 && daysLeft <= 15)) return false;
         if (statusFilter === 'low' && !(daysStock < 2.6 || it.quantity <= 4)) return false;
         return true;
       })
@@ -102,6 +124,8 @@ export const StockLedgerView: React.FC = () => {
     setFormQty('10');
     setFormUnit('');
     setFormPrice('');
+    setFormBarcode('');
+    setFormGstRate('5');
     setFormCategory('dairy');
     setFormExpiryIso('');
     setModalOpen(true);
@@ -118,13 +142,15 @@ export const StockLedgerView: React.FC = () => {
         quantity: Math.max(1, Number(formQty) || 1),
         unit: formUnit.trim() || autoShelfPreview?.unit || 'pkts',
         unitPrice: Number(formPrice) > 0 ? Number(formPrice) : autoShelfPreview?.unitPrice,
+        barcode: formBarcode.trim() || undefined,
+        gstRate: Number(formGstRate) || 0,
         explicitExpiryIso: formExpiryIso.trim() || undefined,
         source: 'manual',
       });
       showToast(
         language === 'hi'
-          ? `${added.name} स्टॉक में जुड़ा (एक्सपायरी ${formatShortDate(added.expiryDateIso)})।`
-          : `Saved ${added.name} (Expires ${formatShortDate(added.expiryDateIso)}).`
+          ? `${added.name} स्टॉक में जुड़ा (FEFO एक्सपायरी ${formatShortDate(added.expiryDateIso)})।`
+          : `Saved ${added.name} (FEFO Exp ${formatShortDate(added.expiryDateIso)}).`
       );
       setModalOpen(false);
     } finally {
@@ -145,6 +171,55 @@ export const StockLedgerView: React.FC = () => {
       />
 
       <div className="mx-auto max-w-[1380px] px-4 pt-5 sm:px-6 lg:px-8 space-y-5">
+        {/* Smart Expiry 3 / 7 / 15-Day FEFO Summary Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            {
+              id: '3d' as const,
+              count: tierCounts.d3,
+              labelEn: 'Critical (≤ 3 Days)',
+              labelHi: 'अति ज़रूरी (≤ 3 दिन)',
+              accent: 'border-[#F04452]/40 bg-[#F04452]/10 text-[#F04452]',
+              hintEn: 'Apply 20–30% FEFO clearance discount',
+            },
+            {
+              id: '7d' as const,
+              count: tierCounts.d7,
+              labelEn: 'Warning (4–7 Days)',
+              labelHi: 'चेतावनी (4–7 दिन)',
+              accent: 'border-[#E9C846]/40 bg-[#E9C846]/10 text-[#B59214] dark:text-[#E9C846]',
+              hintEn: 'Promote front shelf · 15% offer',
+            },
+            {
+              id: '15d' as const,
+              count: tierCounts.d15,
+              labelEn: 'Watchlist (8–15 Days)',
+              labelHi: 'निगरानी (8–15 दिन)',
+              accent: 'border-[#0097B2]/40 bg-[#0097B2]/10 text-[#0097B2] dark:text-[#1DD3B0]',
+              hintEn: 'Plan bundle & FEFO rotation',
+            },
+          ].map((tier) => (
+            <button
+              key={tier.id}
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === tier.id ? 'all' : tier.id)}
+              className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                statusFilter === tier.id
+                  ? `${tier.accent} ring-2 ring-[#0097B2]`
+                  : 'border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] hover:border-[#0097B2]/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#111418] dark:text-white">
+                  {language === 'hi' ? tier.labelHi : tier.labelEn}
+                </span>
+                <span className="font-mono text-base font-extrabold tabular-nums">{tier.count}</span>
+              </div>
+              <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#8E96A4]">{tier.hintEn}</p>
+            </button>
+          ))}
+        </div>
+
         {/* Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -161,11 +236,13 @@ export const StockLedgerView: React.FC = () => {
               ))}
             </select>
 
-            <div className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] dark:border-[#262B33] bg-white dark:bg-[#191D22] p-1">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E2E8F0] dark:border-[#262B33] bg-white dark:bg-[#191D22] p-1">
               {(
                 [
                   { id: 'all', en: 'All', hi: 'सभी' },
-                  { id: 'expiring', en: 'Expiring ≤4d', hi: 'जल्द एक्सपायरी' },
+                  { id: '3d', en: '≤3d', hi: '≤3 दिन' },
+                  { id: '7d', en: '4–7d', hi: '4–7 दिन' },
+                  { id: '15d', en: '8–15d', hi: '8–15 दिन' },
                   { id: 'low', en: 'Low Stock', hi: 'कम स्टॉक' },
                 ] as const
               ).map((st) => (
@@ -173,7 +250,7 @@ export const StockLedgerView: React.FC = () => {
                   key={st.id}
                   type="button"
                   onClick={() => setStatusFilter(st.id)}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     statusFilter === st.id
                       ? 'bg-[#0097B2] text-white'
                       : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
@@ -287,11 +364,13 @@ export const StockLedgerView: React.FC = () => {
                         ? 'text-[#D99B0E] dark:text-[#F5B72F]'
                         : 'text-[#16A34A] dark:text-[#2ED47A]';
 
+                    const batches = getNormalizedBatches(item);
+                    const isExpanded = expandedBatchesId === item.id;
+                    const recDiscount = daysLeft <= 3 ? 20 : daysLeft <= 7 ? 15 : 0;
+
                     return (
-                      <tr
-                        key={item.id}
-                        className="hover:bg-[#F8FAFC] dark:hover:bg-[#1B1F26] transition-colors"
-                      >
+                      <React.Fragment key={item.id}>
+                      <tr className="hover:bg-[#F8FAFC] dark:hover:bg-[#1B1F26] transition-colors">
                         <td className="py-3.5 pl-4 pr-4">
                           <div className="flex items-center gap-3">
                             <ProductBadge name={item.name} category={item.category} size="md" />
@@ -299,12 +378,23 @@ export const StockLedgerView: React.FC = () => {
                               <p className="font-semibold text-[#111418] dark:text-white truncate">
                                 {item.name}
                               </p>
-                              <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
-                                {item.localName ? `${item.localName} · ` : ''}
-                                <span className="font-mono tabular-nums">
-                                  {item.quantity} {item.unit}
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B] dark:text-[#8E96A4]">
+                                <span>
+                                  {item.localName ? `${item.localName} · ` : ''}
+                                  <span className="font-mono tabular-nums">
+                                    {item.quantity} {item.unit}
+                                  </span>
                                 </span>
-                              </p>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedBatchesId(isExpanded ? null : item.id)}
+                                  className="inline-flex items-center gap-0.5 rounded bg-[#0097B2]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#0097B2] dark:text-[#1DD3B0] cursor-pointer"
+                                >
+                                  <Layers className="h-2.5 w-2.5" />
+                                  <span>{batches.length} FEFO</span>
+                                  {isExpanded ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -337,7 +427,19 @@ export const StockLedgerView: React.FC = () => {
                         </td>
                         <td className="py-3.5 pl-4 pr-4">
                           <div className="flex items-center justify-end gap-1.5">
-                            <AnimatedTooltip label="Record 1 unit sold" side="top">
+                            {recDiscount > 0 && item.discountPercent < recDiscount && (
+                              <AnimatedTooltip label={`Apply ${recDiscount}% expiry discount`} side="top">
+                                <button
+                                  type="button"
+                                  onClick={() => applyItemDiscount(item.id, recDiscount)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E9C846]/40 bg-[#E9C846]/12 px-2 py-1.5 text-[11px] font-bold text-[#B59214] dark:text-[#E9C846] hover:bg-[#E9C846]/25 cursor-pointer"
+                                >
+                                  <Tag className="h-3 w-3" />
+                                  <span>-{recDiscount}%</span>
+                                </button>
+                              </AnimatedTooltip>
+                            )}
+                            <AnimatedTooltip label="Record 1 unit sold (FEFO)" side="top">
                               <motion.button
                                 type="button"
                                 whileHover={{ scale: 1.06 }}
@@ -387,6 +489,33 @@ export const StockLedgerView: React.FC = () => {
                           </div>
                         </td>
                       </tr>
+                      {isExpanded && (
+                        <tr className="bg-[#F8FAFC] dark:bg-[#101317]">
+                          <td colSpan={7} className="px-6 py-3">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-bold text-[#0097B2] dark:text-[#1DD3B0]">
+                                FEFO Batch Queue (Earliest Sold First):
+                              </span>
+                              {batches.map((b, idx) => (
+                                <span
+                                  key={b.batchId}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#262C34] bg-white dark:bg-[#171B21] px-2.5 py-1 font-mono text-[11px]"
+                                >
+                                  <span className="font-bold text-[#0097B2]">#{idx + 1}</span>
+                                  <span>{b.quantity} {item.unit}</span>
+                                  <span className="text-[#64748B]">Exp {formatShortDate(b.expiryDateIso)}</span>
+                                </span>
+                              ))}
+                              {item.barcode && (
+                                <span className="ml-auto font-mono text-[11px] text-[#64748B]">
+                                  EAN: {item.barcode}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -606,6 +735,37 @@ export const StockLedgerView: React.FC = () => {
                       placeholder={String(autoShelfPreview?.unitPrice || 40)}
                       className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
                     />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      Barcode / EAN (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={formBarcode}
+                      onChange={(e) => setFormBarcode(e.target.value)}
+                      placeholder="8901262010012"
+                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-xs text-[#111418] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      GST Slab (%)
+                    </label>
+                    <select
+                      value={formGstRate}
+                      onChange={(e) => setFormGstRate(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3 py-2 text-sm text-[#111418] dark:text-white"
+                    >
+                      <option value="0">0% (Exempt)</option>
+                      <option value="5">5% GST</option>
+                      <option value="12">12% GST</option>
+                      <option value="18">18% GST</option>
+                    </select>
                   </div>
                 </div>
 

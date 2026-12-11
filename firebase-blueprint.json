@@ -5,272 +5,203 @@
       "description": "Authenticated shopkeeper profile and shop preferences.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth user UID matching the document ID."
-        },
-        "shopName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "description": "Display name of the neighborhood store."
-        },
-        "ownerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "description": "Shopkeeper name."
-        },
-        "preferredLanguage": {
-          "type": "string",
-          "enum": ["en", "hi"],
-          "description": "Preferred interface language."
-        },
-        "hasSeededDemo": {
-          "type": "boolean",
-          "description": "Tracks whether the shopkeeper opted into sample kirana stock."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of profile creation."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of last profile update."
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "hasSeededDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "shopName", "ownerName", "preferredLanguage", "hasSeededDemo", "createdAt", "updatedAt"]
     },
     "InventoryItem": {
       "title": "InventoryItem",
-      "description": "A tracked perishable or fast-moving stock item with automatic shelf-life expiry.",
+      "description": "Tracked perishable or fast-moving stock item with automatic shelf-life expiry, optional barcode, GST slab, cost price, and FEFO batches.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID of the shop owner."
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "description": "Standardized item name."
-        },
-        "localName": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 80,
-          "description": "Hindi or local Hinglish alias for voice matching."
-        },
-        "category": {
-          "type": "string",
-          "enum": ["dairy", "bakery", "packaged", "staples", "beverages", "medical"],
-          "description": "Store shelf category."
-        },
-        "quantity": {
-          "type": "number",
-          "description": "Current stock count on shelf."
-        },
-        "unit": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 24,
-          "description": "Unit label such as pkts, loaves, pcs, kg, bottles."
-        },
-        "unitPrice": {
-          "type": "number",
-          "description": "MRP or selling price in INR."
-        },
-        "avgDailySales": {
-          "type": "number",
-          "description": "Estimated daily velocity for reorder calculation."
-        },
-        "shelfLifeDays": {
-          "type": "number",
-          "description": "Typical shelf life in days from purchase."
-        },
-        "addedAtIso": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 32,
-          "description": "ISO date when stock batch arrived."
-        },
-        "expiryDateIso": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 32,
-          "description": "ISO date when current batch expires."
-        },
-        "discountPercent": {
-          "type": "number",
-          "description": "Active shelf clearance discount percentage (0 to 70)."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "archived"],
-          "description": "Lifecycle state of the inventory item."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of creation."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of last update."
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "localName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["dairy", "bakery", "packaged", "staples", "beverages", "medical"] },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "unitPrice": { "type": "number" },
+        "avgDailySales": { "type": "number" },
+        "shelfLifeDays": { "type": "number" },
+        "addedAtIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "expiryDateIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "discountPercent": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "barcode": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "costPrice": { "type": "number" },
+        "gstRate": { "type": "number" },
+        "supplierId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "batches": { "type": "array", "maxItems": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "name",
-        "localName",
-        "category",
-        "quantity",
-        "unit",
-        "unitPrice",
-        "avgDailySales",
-        "shelfLifeDays",
-        "addedAtIso",
-        "expiryDateIso",
-        "discountPercent",
-        "status",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "name", "localName", "category", "quantity", "unit", "unitPrice",
+        "avgDailySales", "shelfLifeDays", "addedAtIso", "expiryDateIso", "discountPercent",
+        "status", "createdAt", "updatedAt"
       ]
     },
     "ShopTransaction": {
       "title": "ShopTransaction",
-      "description": "Immutable ledger entry for purchases, daily sales, and clearance discounts.",
+      "description": "Immutable ledger entry for purchases, daily sales, POS billing, and clearance discounts.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID of the shop owner."
-        },
-        "itemId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Related inventory item document ID."
-        },
-        "itemName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "description": "Item display name at time of transaction."
-        },
-        "type": {
-          "type": "string",
-          "enum": ["purchase", "sale", "discount"],
-          "description": "Transaction type."
-        },
-        "quantity": {
-          "type": "number",
-          "description": "Units moved in transaction."
-        },
-        "unitPrice": {
-          "type": "number",
-          "description": "Unit price in INR."
-        },
-        "totalAmount": {
-          "type": "number",
-          "description": "Total INR value of transaction."
-        },
-        "source": {
-          "type": "string",
-          "enum": ["voice", "bill_ocr", "manual", "quick_action"],
-          "description": "How the transaction was captured."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp."
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["purchase", "sale", "discount"] },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "source": { "type": "string", "enum": ["voice", "bill_ocr", "manual", "quick_action", "pos_billing", "offline_sync"] },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "ownerId",
-        "itemId",
-        "itemName",
-        "type",
-        "quantity",
-        "unitPrice",
-        "totalAmount",
-        "source",
-        "createdAt"
-      ]
+      "required": ["ownerId", "itemId", "itemName", "type", "quantity", "unitPrice", "totalAmount", "source", "createdAt"]
     },
     "AssistantMessage": {
       "title": "AssistantMessage",
       "description": "Chat-style log of shopkeeper voice/bill notes and Dukaan Dost action replies.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID of the shop owner."
-        },
-        "role": {
-          "type": "string",
-          "enum": ["user", "assistant"],
-          "description": "Message sender role."
-        },
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1000,
-          "description": "Message body."
-        },
-        "inputMode": {
-          "type": "string",
-          "enum": ["voice", "text", "bill_photo", "action"],
-          "description": "Capture modality."
-        },
-        "summaryNote": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 240,
-          "description": "Compact structured summary of stock changes applied."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp."
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "inputMode": { "type": "string", "enum": ["voice", "text", "bill_photo", "action"] },
+        "summaryNote": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "role", "text", "inputMode", "summaryNote", "createdAt"]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Shop customer profile tracking Udhaar credit balance, loyalty points, and spend history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "udhaarBalance": { "type": "number" },
+        "loyaltyPoints": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "visitCount": { "type": "number" },
+        "lastActivityIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "udhaarBalance", "loyaltyPoints", "totalSpent", "visitCount", "lastActivityIso", "createdAt", "updatedAt"]
+    },
+    "UdhaarEntry": {
+      "title": "UdhaarEntry",
+      "description": "Append-only credit or payment ledger entry for a shop customer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["credit", "payment"] },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "invoiceId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "dateIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerId", "customerName", "type", "amount", "note", "dateIso", "createdAt"]
+    },
+    "SupplierRecord": {
+      "title": "SupplierRecord",
+      "description": "Wholesale distributor or vendor profile for purchase orders.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "city": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "categories": { "type": "array", "maxItems": 6 },
+        "leadTimeDays": { "type": "number" },
+        "rating": { "type": "number" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "city", "categories", "leadTimeDays", "rating", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Supplier purchase order tracking ordered vs received stock and unit cost history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["draft", "ordered", "received"] },
+        "items": { "type": "array", "maxItems": 50 },
+        "totalCost": { "type": "number" },
+        "orderDateIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "receivedDateIso": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "supplierId", "supplierName", "status", "items", "totalCost", "orderDateIso", "createdAt", "updatedAt"]
+    },
+    "POSInvoice": {
+      "title": "POSInvoice",
+      "description": "Append-only GST-ready POS invoice record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customerPhone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "paymentMode": { "type": "string", "enum": ["cash", "upi", "udhaar"] },
+        "items": { "type": "array", "maxItems": 50 },
+        "subtotal": { "type": "number" },
+        "cgst": { "type": "number" },
+        "sgst": { "type": "number" },
+        "loyaltyDiscount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "dateIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "invoiceNumber", "customerName", "paymentMode", "items", "subtotal", "cgst", "sgst", "loyaltyDiscount", "grandTotal", "dateIso", "createdAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable inventory audit trail and anomaly log.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "eventType": { "type": "string", "enum": ["stock_add", "stock_sale", "stock_delete", "discount_change", "po_receive", "anomaly_flag", "udhaar_update"] },
+        "deltaQty": { "type": "number" },
+        "previousQty": { "type": "number" },
+        "newQty": { "type": "number" },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "dateIso": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "itemName", "eventType", "deltaQty", "previousQty", "newQty", "severity", "reason", "dateIso", "createdAt"]
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/ShopProfile" },
-      "description": "Private shopkeeper profile and settings isolated to the authenticated owner."
-    },
-    "/users/{userId}/items/{itemId}": {
-      "schema": { "$ref": "#/entities/InventoryItem" },
-      "description": "Owner-scoped inventory items with automatic expiry dates and sales velocity."
-    },
-    "/users/{userId}/transactions/{txId}": {
-      "schema": { "$ref": "#/entities/ShopTransaction" },
-      "description": "Append-only daily sales, purchases, and clearance actions."
-    },
-    "/users/{userId}/messages/{msgId}": {
-      "schema": { "$ref": "#/entities/AssistantMessage" },
-      "description": "WhatsApp-style voice, bill OCR, and action chat history."
-    }
+    "/users/{userId}": { "schema": { "$ref": "#/entities/ShopProfile" }, "description": "Private shopkeeper profile." },
+    "/users/{userId}/items/{itemId}": { "schema": { "$ref": "#/entities/InventoryItem" }, "description": "Owner-scoped inventory items with FEFO batches." },
+    "/users/{userId}/transactions/{txId}": { "schema": { "$ref": "#/entities/ShopTransaction" }, "description": "Append-only sales, purchase, and clearance ledger." },
+    "/users/{userId}/messages/{msgId}": { "schema": { "$ref": "#/entities/AssistantMessage" }, "description": "Voice, bill OCR, and action chat history." },
+    "/users/{userId}/customers/{customerId}": { "schema": { "$ref": "#/entities/CustomerRecord" }, "description": "Customer Udhaar & loyalty directory." },
+    "/users/{userId}/udhaarEntries/{entryId}": { "schema": { "$ref": "#/entities/UdhaarEntry" }, "description": "Append-only Udhaar credit & payment log." },
+    "/users/{userId}/suppliers/{supplierId}": { "schema": { "$ref": "#/entities/SupplierRecord" }, "description": "Wholesale supplier directory." },
+    "/users/{userId}/purchaseOrders/{poId}": { "schema": { "$ref": "#/entities/PurchaseOrder" }, "description": "Supplier purchase orders and cost history." },
+    "/users/{userId}/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/POSInvoice" }, "description": "Append-only GST-ready POS invoices." },
+    "/users/{userId}/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLogEntry" }, "description": "Append-only inventory audit trail & anomaly log." }
   }
 }

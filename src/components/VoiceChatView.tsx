@@ -2,11 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Camera,
+  Check,
+  CheckCircle2,
+  Edit3,
   FileImage,
   Loader2,
   Mic,
   MicOff,
   Send,
+  Trash2,
   Volume2,
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
@@ -40,16 +44,22 @@ interface SpeechRecognitionLike {
 }
 
 const QUICK_PROMPTS = [
-  { label: '10 packet maggie add karo', hint: 'Clean name + qty 10' },
-  { label: '15 Amul dahi, 10 bread aaye', hint: 'Purchase + auto expiry' },
-  { label: '2 dahi aur 1 bread bika', hint: 'Instant sale log' },
-  { label: '10 Parle-G, 6 Amul butter aaye', hint: 'Restock batch' },
+  { label: '10 packet maggie add karo', hint: 'Purchase · Editable confirmation card' },
+  { label: '2 Amul dahi aur 1 bread bika', hint: 'FEFO sale deduction draft' },
+  { label: 'Kaunsa saman expire hone wala hai?', hint: 'Live 3/7/15d expiry check' },
+  { label: 'Ramesh ji ka udhaar kitna hai?', hint: 'Live customer Udhaar query' },
+  { label: 'Ramesh 250 udhaar likh do', hint: 'Udhaar credit confirmation card' },
 ];
 
 export const VoiceChatView: React.FC = () => {
   const {
     messages,
     language,
+    pendingVoiceActions,
+    updatePendingVoiceAction,
+    removePendingVoiceAction,
+    clearPendingVoiceActions,
+    commitPendingVoiceActions,
     processVoiceOrTextEntry,
     processSupplierBillImage,
     setActiveTab,
@@ -62,6 +72,7 @@ export const VoiceChatView: React.FC = () => {
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isScanningBill, setIsScanningBill] = useState(false);
+  const [isCommitting, setIsCommitting] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const latestSpokenRef = useRef<string>('');
@@ -348,8 +359,156 @@ export const VoiceChatView: React.FC = () => {
                     <span>
                       {isScanningBill
                         ? 'Reading items & ₹ totals from wholesale bill…'
-                        : 'Parsing Hinglish note & assigning shelf-life expiry…'}
+                        : 'Parsing Hindi / Hinglish command into editable confirmation card…'}
                     </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Editable Confirmation Cards before saving */}
+              {pendingVoiceActions.length > 0 && (
+                <div className="rounded-xl border border-[#0097B2]/45 bg-white dark:bg-[#151A20] p-4 shadow-lg space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-[#242B34] pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Edit3 className="h-4 w-4 text-[#1DD3B0]" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {language === 'hi'
+                          ? `सेव करने से पहले जांचें व एडिट करें (${pendingVoiceActions.length})`
+                          : `Review & Edit Before Saving (${pendingVoiceActions.length})`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={clearPendingVoiceActions}
+                        className="rounded-lg border border-slate-200 dark:border-[#2C333D] px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:text-[#F04452] cursor-pointer"
+                      >
+                        {language === 'hi' ? 'रद्द करें' : 'Discard All'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCommitting}
+                        onClick={async () => {
+                          setIsCommitting(true);
+                          try {
+                            await commitPendingVoiceActions();
+                          } finally {
+                            setIsCommitting(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#1DD3B0] px-3 py-1 text-[11px] font-bold text-[#0D0F10] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>
+                          {isCommitting
+                            ? 'Saving…'
+                            : language === 'hi'
+                              ? 'कन्फर्म व सेव करें'
+                              : 'Confirm & Save'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {pendingVoiceActions.map((act) => {
+                      const isUdhaar =
+                        act.action === 'udhaar_credit' || act.action === 'udhaar_payment';
+                      return (
+                        <div
+                          key={act.id}
+                          className="rounded-xl border border-slate-200 dark:border-[#262D37] bg-slate-50/80 dark:bg-[#101419] p-3 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <select
+                              value={act.action}
+                              onChange={(e) =>
+                                updatePendingVoiceAction(act.id, {
+                                  action: e.target.value as typeof act.action,
+                                })
+                              }
+                              className="rounded-md border border-slate-200 dark:border-[#2E3540] bg-white dark:bg-[#171C22] px-2 py-1 text-[11px] font-bold text-[#0097B2] dark:text-[#1DD3B0]"
+                            >
+                              <option value="purchase">+ Restock / Purchase</option>
+                              <option value="sale">- Sale (FEFO Deduct)</option>
+                              <option value="udhaar_credit">+ Udhaar Credit</option>
+                              <option value="udhaar_payment">- Udhaar Payment</option>
+                            </select>
+                            <span className="text-[10px] text-slate-500 dark:text-[#8E98A4] flex-1 truncate">
+                              {act.confidenceNote}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removePendingVoiceAction(act.id)}
+                              aria-label="Remove draft action"
+                              className="text-slate-400 hover:text-[#F04452] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                            <input
+                              type="text"
+                              value={isUdhaar ? act.customerName || act.name : act.name}
+                              onChange={(e) =>
+                                updatePendingVoiceAction(
+                                  act.id,
+                                  isUdhaar
+                                    ? { customerName: e.target.value, name: e.target.value }
+                                    : { name: e.target.value }
+                                )
+                              }
+                              aria-label="Item or customer name"
+                              className="col-span-2 rounded-lg border border-slate-200 dark:border-[#2B3138] bg-white dark:bg-[#15181C] px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
+                            />
+                            {isUdhaar ? (
+                              <input
+                                type="number"
+                                min={1}
+                                value={act.amount || act.unitPrice || 0}
+                                onChange={(e) =>
+                                  updatePendingVoiceAction(act.id, {
+                                    amount: Math.max(1, Number(e.target.value) || 1),
+                                    unitPrice: Math.max(1, Number(e.target.value) || 1),
+                                  })
+                                }
+                                placeholder="₹ Amount"
+                                className="col-span-2 rounded-lg border border-slate-200 dark:border-[#2B3138] bg-white dark:bg-[#15181C] px-2.5 py-1.5 font-mono text-slate-900 dark:text-white"
+                              />
+                            ) : (
+                              <>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={act.quantity}
+                                  onChange={(e) =>
+                                    updatePendingVoiceAction(act.id, {
+                                      quantity: Math.max(1, Number(e.target.value) || 1),
+                                    })
+                                  }
+                                  aria-label="Quantity"
+                                  className="rounded-lg border border-slate-200 dark:border-[#2B3138] bg-white dark:bg-[#15181C] px-2.5 py-1.5 font-mono text-slate-900 dark:text-white"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={act.unitPrice}
+                                  onChange={(e) =>
+                                    updatePendingVoiceAction(act.id, {
+                                      unitPrice: Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  placeholder="₹ MRP"
+                                  aria-label="Unit price in INR"
+                                  className="rounded-lg border border-slate-200 dark:border-[#2B3138] bg-white dark:bg-[#15181C] px-2.5 py-1.5 font-mono text-slate-900 dark:text-white"
+                                />
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

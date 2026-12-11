@@ -23,33 +23,66 @@ import {
   signOutUser,
 } from '../lib/firebase';
 import {
+  ActiveTab,
+  AnomalyFlag,
   AssistantMessage,
+  AuditLogEntry,
   BLUEPRINT_LIMITS,
+  BusinessAdvisorResponse,
   createSafeDocId,
+  CustomerRecord,
+  ExpiryAlertItem,
+  ForecastItem,
   InventoryItem,
   ItemCategory,
   MessageInputMode,
   normalizeCategory,
+  OfflineQueuedAction,
   ParsedBillResponse,
   ParsedEntryResponse,
+  PendingVoiceAction,
+  POSInvoice,
+  POSInvoiceItem,
+  PurchaseOrder,
+  PurchaseOrderItem,
   sanitizeString,
   ShopLanguage,
   ShopProfile,
   ShopTransaction,
+  SupplierRecord,
   TransactionSource,
+  UdhaarEntry,
 } from '../types/shop';
 import {
   SHELF_LIFE_TABLE,
   addDaysIso,
+  buildStarterAuditLogs,
+  buildStarterCustomers,
   buildStarterDemoItems,
+  buildStarterPurchaseOrders,
+  buildStarterSuppliers,
   buildStarterTransactions,
+  buildStarterUdhaarEntries,
   computeDailyActions,
   formatShortDate,
   getTodayIso,
   lookupShelfLife,
 } from '../data/shelfLife';
+import {
+  addFefoBatch,
+  BusinessPerformanceSummary,
+  computeBusinessPerformance,
+  computeExpiryAlerts,
+  computeInventoryForecasts,
+  deductFefoBatches,
+  defaultGstRate,
+  detectInventoryAnomalies,
+  effectiveCostPrice,
+} from '../lib/analytics';
 
-export type ActiveTab = 'overview' | 'plan' | 'chat' | 'stock';
+export type { ActiveTab };
+
+const OFFLINE_QUEUE_KEY = 'dukaan-dost-offline-queue-v1';
 
 interface ShopContextValue {
   user: User | null;
@@ -57,6 +90,9 @@ interface ShopContextValue {
   profile: ShopProfile | null;
   isDemoMode: boolean;
   isLoadingData: boolean;
+  isOnline: boolean;
+  offlineQueue: OfflineQueuedAction[];
+  syncOfflineQueue: () => Promise<void>;
   language: ShopLanguage;
   setLanguage: (lang: ShopLanguage) => void;
   theme: 'light' | 'dark';
@@ -71,7 +107,26 @@ interface ShopContextValue {
   items: InventoryItem[];
   transactions: ShopTransaction[];
   messages: AssistantMessage[];
+  customers: CustomerRecord[];
+  udhaarEntries: UdhaarEntry[];
+  suppliers: SupplierRecord[];
+  purchaseOrders: PurchaseOrder[];
+  invoices: POSInvoice[];
+  auditLogs: AuditLogEntry[];
   dailyActions: ReturnType<typeof computeDailyActions>;
+  expiryAlerts: ExpiryAlertItem[];
+  forecasts: ForecastItem[];
+  businessSummary: BusinessPerformanceSummary;
+  anomalies: AnomalyFlag[];
+  pendingVoiceActions: PendingVoiceAction[];
+  updatePendingVoiceAction: (id: string, patch: Partial<PendingVoiceAction>) => void;
+  removePendingVoiceAction: (id: string) => void;
+  clearPendingVoiceActions: () => void;
+  commitPendingVoiceActions: () => Promise<void>;
+  parseVoiceOrTextToPendingActions: (
+    rawText: string,
+    inputMode: 'voice' | 'text'
+  ) => Promise<{ ok: boolean; error?: string; pendingCount?: number }>;
   authError: string | null;
   clearAuthError: () => void;
   toastMessage: string | null;
@@ -87,6 +142,10 @@ interface ShopContextValue {
     quantity: number;
     unit?: string;
     unitPrice?: number;
+    costPrice?: number;
+    gstRate?: number;
+    barcode?: string;
+    supplierId?: string;
     avgDailySales?: number;
     explicitExpiryIso?: string;
     source?: TransactionSource;
@@ -103,6 +162,42 @@ interface ShopContextValue {
     mimeType: string,
     label?: string
   ) => Promise<{ ok: boolean; error?: string; itemCount?: number }>;
+  createPOSInvoice: (input: {
+    cart: Array<{ itemId: string; quantity: number }>;
+    customerId?: string;
+    customerName: string;
+    customerPhone?: string;
+    paymentMode: 'cash' | 'upi' | 'udhaar';
+    redeemPoints?: number;
+  }) => Promise<POSInvoice | null>;
+  addCustomer: (input: {
+    name: string;
+    phone: string;
+    openingUdhaar?: number;
+    notes?: string;
+  }) => Promise<CustomerRecord>;
+  recordUdhaarEntry: (input: {
+    customerId: string;
+    type: 'credit' | 'payment';
+    amount: number;
+    note: string;
+    invoiceId?: string;
+  }) => Promise<void>;
+  redeemLoyaltyPoints: (customerId: string, points: number) => Promise<void>;
+  addSupplier: (input: {
+    name: string;
+    phone: string;
+    city: string;
+    categories: ItemCategory[];
+    leadTimeDays: number;
+    notes?: string;
+  }) => Promise<SupplierRecord>;
+  createPurchaseOrder: (input: {
+    supplierId: string;
+    items: PurchaseOrderItem[];
+  }) => Promise<PurchaseOrder | null>;
+  receivePurchaseOrder: (poId: string) => Promise<void>;
+  askBusinessAdvisor: (question: string) => Promise<BusinessAdvisorResponse>;
 }
 
 const ShopContext = createContext<ShopContextValue | null>(null);
@@ -117,15 +212,27 @@ function extractTimestampMs(ts: unknown): number {
   return 0;
 }
 
+function loadOfflineQueue(): OfflineQueuedAction[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function buildInitialDemoMessages(ownerId: string): AssistantMessage[] {
   return [
     {
       id: 'msg_welcome_1',
       ownerId,
       role: 'assistant',
-      text: 'Namaste! Bolkar ya supplier bill ki photo bhejkar apna stock update karein. Example: "15 Amul dahi, 10 bread aaye" ya "2 dahi bika".',
+      text: 'Namaste! Hindi, Hinglish ya English me bolein — stock add/sale, expiry check, ya customer Udhaar balance poochein. Save karne se pehle editable confirmation card dikhega.',
       inputMode: 'action',
-      summaryNote: 'Auto shelf-life active for 24+ Indian kirana & dairy items',
+      summaryNote: 'AI Voice Assistant · FEFO Expiry · Udhaar & Stock Queries Ready',
       localTime: '08:00 AM',
     },
   ];
@@ -139,6 +246,11 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineQueue, setOfflineQueue] = useState<OfflineQueuedAction[]>(() => loadOfflineQueue());
+
   const [language, setLanguageState] = useState<ShopLanguage>('en');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
@@ -149,8 +261,9 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeTab, setActiveTab] = useState<ActiveTab>('plan');
   const [globalSearch, setGlobalSearch] = useState('');
   const [dayOffset, setDayOffset] = useState(0);
+  const [pendingVoiceActions, setPendingVoiceActions] = useState<PendingVoiceAction[]>([]);
 
-  // Local demo state (used seamlessly when not signed in)
+  // Local demo state
   const [demoItems, setDemoItems] = useState<InventoryItem[]>(() =>
     buildStarterDemoItems('demo_shop', getTodayIso(0))
   );
@@ -160,11 +273,33 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [demoMessages, setDemoMessages] = useState<AssistantMessage[]>(() =>
     buildInitialDemoMessages('demo_shop')
   );
+  const [demoCustomers, setDemoCustomers] = useState<CustomerRecord[]>(() =>
+    buildStarterCustomers('demo_shop', getTodayIso(0))
+  );
+  const [demoUdhaar, setDemoUdhaar] = useState<UdhaarEntry[]>(() =>
+    buildStarterUdhaarEntries('demo_shop', getTodayIso(0))
+  );
+  const [demoSuppliers, setDemoSuppliers] = useState<SupplierRecord[]>(() =>
+    buildStarterSuppliers('demo_shop')
+  );
+  const [demoPOs, setDemoPOs] = useState<PurchaseOrder[]>(() =>
+    buildStarterPurchaseOrders('demo_shop', getTodayIso(0))
+  );
+  const [demoInvoices, setDemoInvoices] = useState<POSInvoice[]>([]);
+  const [demoAuditLogs, setDemoAuditLogs] = useState<AuditLogEntry[]>(() =>
+    buildStarterAuditLogs('demo_shop', getTodayIso(0))
+  );
 
-  // Live Firestore synced state (used when signed in)
+  // Live Firestore synced state
   const [cloudItems, setCloudItems] = useState<InventoryItem[]>([]);
   const [cloudTransactions, setCloudTransactions] = useState<ShopTransaction[]>([]);
   const [cloudMessages, setCloudMessages] = useState<AssistantMessage[]>([]);
+  const [cloudCustomers, setCloudCustomers] = useState<CustomerRecord[]>([]);
+  const [cloudUdhaar, setCloudUdhaar] = useState<UdhaarEntry[]>([]);
+  const [cloudSuppliers, setCloudSuppliers] = useState<SupplierRecord[]>([]);
+  const [cloudPOs, setCloudPOs] = useState<PurchaseOrder[]>([]);
+  const [cloudInvoices, setCloudInvoices] = useState<POSInvoice[]>([]);
+  const [cloudAuditLogs, setCloudAuditLogs] = useState<AuditLogEntry[]>([]);
 
   const isDemoMode = !user;
   const virtualTodayIso = useMemo(() => getTodayIso(dayOffset), [dayOffset]);
@@ -175,9 +310,26 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 3200);
+    const timer = window.setTimeout(() => setToastMessage(null), 3400);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(offlineQueue));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [offlineQueue]);
+
+  const enqueueOfflineAction = useCallback((action: Omit<OfflineQueuedAction, 'id' | 'createdAtIso'>) => {
+    const entry: OfflineQueuedAction = {
+      ...action,
+      id: createSafeDocId('off'),
+      createdAtIso: new Date().toISOString(),
+    };
+    setOfflineQueue((prev) => [...prev, entry]);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -196,8 +348,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (lang: ShopLanguage) => {
       setLanguageState(lang);
       if (user?.uid && profile) {
-        const profileRef = doc(db, 'users', user.uid);
-        updateDoc(profileRef, {
+        updateDoc(doc(db, 'users', user.uid), {
           preferredLanguage: lang,
           updatedAt: serverTimestamp(),
         }).catch((error) => {
@@ -219,6 +370,12 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCloudItems([]);
         setCloudTransactions([]);
         setCloudMessages([]);
+        setCloudCustomers([]);
+        setCloudUdhaar([]);
+        setCloudSuppliers([]);
+        setCloudPOs([]);
+        setCloudInvoices([]);
+        setCloudAuditLogs([]);
         return;
       }
 
@@ -266,104 +423,91 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsub();
   }, []);
 
-  // Real-time Firestore listeners (strictly gated on authReady && user?.uid && profile)
   const uid = user?.uid ?? null;
   const profileReady = Boolean(profile && profile.uid === uid);
 
+  // Real-time Firestore listeners for core & new subcollections
   useEffect(() => {
     if (!authReady || !uid || !profileReady) return;
 
-    const itemsPath = `users/${uid}/items`;
-    const txPath = `users/${uid}/transactions`;
-    const msgPath = `users/${uid}/messages`;
+    const sub = <T,>(
+      subPath: string,
+      maxDocs: number,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      sorter?: (a: T, b: T) => number,
+      mapExtra?: (raw: Record<string, unknown>, id: string) => T
+    ) => {
+      const fullPath = `users/${uid}/${subPath}`;
+      const q = query(collection(db, fullPath), where('ownerId', '==', uid), limit(maxDocs));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          const list = snapshot.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            if (mapExtra) return mapExtra(raw, d.id);
+            return { ...raw, id: d.id } as T;
+          });
+          if (sorter) list.sort(sorter);
+          setter(list);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, fullPath)
+      );
+    };
 
-    const itemsQuery = query(
-      collection(db, itemsPath),
-      where('ownerId', '==', uid),
-      limit(60)
-    );
-    const txQuery = query(
-      collection(db, txPath),
-      where('ownerId', '==', uid),
-      limit(50)
-    );
-    const msgQuery = query(
-      collection(db, msgPath),
-      where('ownerId', '==', uid),
-      limit(40)
-    );
-
-    const unsubItems = onSnapshot(
-      itemsQuery,
-      (snapshot) => {
-        const list = snapshot.docs.map((d) => ({
-          ...(d.data() as Omit<InventoryItem, 'id'>),
-          id: d.id,
-        }));
-        list.sort((a, b) => a.expiryDateIso.localeCompare(b.expiryDateIso));
-        setCloudItems(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, itemsPath)
-    );
-
-    const unsubTx = onSnapshot(
-      txQuery,
-      (snapshot) => {
-        const list = snapshot.docs.map((d) => {
-          const data = d.data() as Omit<ShopTransaction, 'id'>;
-          const ms = extractTimestampMs(data.createdAt);
+    const unsubs = [
+      sub<InventoryItem>('items', 80, setCloudItems, (a, b) =>
+        a.expiryDateIso.localeCompare(b.expiryDateIso)
+      ),
+      sub<ShopTransaction>(
+        'transactions',
+        60,
+        setCloudTransactions,
+        (a, b) => (extractTimestampMs(b.createdAt) || Date.now()) - (extractTimestampMs(a.createdAt) || Date.now()),
+        (raw, id) => {
+          const ms = extractTimestampMs(raw.createdAt);
           return {
-            ...data,
-            id: d.id,
+            ...(raw as Omit<ShopTransaction, 'id'>),
+            id,
             localTime: ms
-              ? new Date(ms).toLocaleTimeString('en-IN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
+              ? new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
               : 'Just now',
           };
-        });
-        list.sort((a, b) => {
-          const msA = extractTimestampMs(a.createdAt) || Date.now();
-          const msB = extractTimestampMs(b.createdAt) || Date.now();
-          return msB - msA;
-        });
-        setCloudTransactions(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, txPath)
-    );
-
-    const unsubMsgs = onSnapshot(
-      msgQuery,
-      (snapshot) => {
-        const list = snapshot.docs.map((d) => {
-          const data = d.data() as Omit<AssistantMessage, 'id'>;
-          const ms = extractTimestampMs(data.createdAt);
+        }
+      ),
+      sub<AssistantMessage>(
+        'messages',
+        40,
+        setCloudMessages,
+        (a, b) => (extractTimestampMs(a.createdAt) || Date.now()) - (extractTimestampMs(b.createdAt) || Date.now()),
+        (raw, id) => {
+          const ms = extractTimestampMs(raw.createdAt);
           return {
-            ...data,
-            id: d.id,
+            ...(raw as Omit<AssistantMessage, 'id'>),
+            id,
             localTime: ms
-              ? new Date(ms).toLocaleTimeString('en-IN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
+              ? new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
               : 'Just now',
           };
-        });
-        list.sort((a, b) => {
-          const msA = extractTimestampMs(a.createdAt) || Date.now();
-          const msB = extractTimestampMs(b.createdAt) || Date.now();
-          return msA - msB;
-        });
-        setCloudMessages(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, msgPath)
-    );
+        }
+      ),
+      sub<CustomerRecord>('customers', 80, setCloudCustomers, (a, b) => b.udhaarBalance - a.udhaarBalance),
+      sub<UdhaarEntry>('udhaarEntries', 80, setCloudUdhaar, (a, b) =>
+        b.dateIso.localeCompare(a.dateIso)
+      ),
+      sub<SupplierRecord>('suppliers', 50, setCloudSuppliers, (a, b) => a.name.localeCompare(b.name)),
+      sub<PurchaseOrder>('purchaseOrders', 50, setCloudPOs, (a, b) =>
+        b.orderDateIso.localeCompare(a.orderDateIso)
+      ),
+      sub<POSInvoice>('invoices', 60, setCloudInvoices, (a, b) =>
+        b.dateIso.localeCompare(a.dateIso)
+      ),
+      sub<AuditLogEntry>('auditLogs', 80, setCloudAuditLogs, (a, b) =>
+        (extractTimestampMs(b.createdAt) || Date.now()) - (extractTimestampMs(a.createdAt) || Date.now())
+      ),
+    ];
 
     return () => {
-      unsubItems();
-      unsubTx();
-      unsubMsgs();
+      unsubs.forEach((fn) => fn());
     };
   }, [authReady, uid, profileReady]);
 
@@ -374,10 +518,32 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     : cloudMessages.length > 0
       ? cloudMessages
       : buildInitialDemoMessages(uid || 'shop');
+  const customers = isDemoMode ? demoCustomers : cloudCustomers;
+  const udhaarEntries = isDemoMode ? demoUdhaar : cloudUdhaar;
+  const suppliers = isDemoMode ? demoSuppliers : cloudSuppliers;
+  const purchaseOrders = isDemoMode ? demoPOs : cloudPOs;
+  const invoices = isDemoMode ? demoInvoices : cloudInvoices;
+  const auditLogs = isDemoMode ? demoAuditLogs : cloudAuditLogs;
 
   const dailyActions = useMemo(
     () => computeDailyActions(items, virtualTodayIso),
     [items, virtualTodayIso]
+  );
+  const expiryAlerts = useMemo(
+    () => computeExpiryAlerts(items, virtualTodayIso),
+    [items, virtualTodayIso]
+  );
+  const forecasts = useMemo(
+    () => computeInventoryForecasts(items, transactions, virtualTodayIso),
+    [items, transactions, virtualTodayIso]
+  );
+  const businessSummary = useMemo(
+    () => computeBusinessPerformance(items, transactions, invoices, customers, virtualTodayIso),
+    [items, transactions, invoices, customers, virtualTodayIso]
+  );
+  const anomalies = useMemo(
+    () => detectInventoryAnomalies(items, transactions, auditLogs, virtualTodayIso),
+    [items, transactions, auditLogs, virtualTodayIso]
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -385,7 +551,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await signInWithGoogle();
       setActiveTab('plan');
-      showToast(language === 'hi' ? 'Google से साइन इन हो गया!' : 'Signed in with Google. Live sync active.');
+      showToast(language === 'hi' ? 'Google से साइन इन हो गया!' : 'Signed in with Google. Cloud sync active.');
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Sign-in could not be completed.';
       if (!msg.includes('popup-closed-by-user')) {
@@ -404,7 +570,6 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (rawName: string) => {
       const cleanName = sanitizeString(rawName, BLUEPRINT_LIMITS.shopNameMaxLen, 'My Kirana Store');
       if (!uid) return;
-      const path = `users/${uid}`;
       try {
         await updateDoc(doc(db, 'users', uid), {
           shopName: cleanName,
@@ -413,7 +578,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile((prev) => (prev ? { ...prev, shopName: cleanName } : prev));
         showToast(language === 'hi' ? 'दुकान का नाम अपडेट हुआ।' : 'Shop name updated.');
       } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, path);
+        handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
       }
     },
     [uid, language, showToast]
@@ -424,17 +589,14 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanText = sanitizeString(text, BLUEPRINT_LIMITS.messageTextMaxLen, 'Update');
       const cleanSummary = sanitizeString(summaryNote, BLUEPRINT_LIMITS.summaryNoteMaxLen, '');
       const msgId = createSafeDocId('msg');
-      const nowTime = new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
-      if (!uid) {
+      if (!uid || !navigator.onLine) {
         setDemoMessages((prev) => [
           ...prev,
           {
             id: msgId,
-            ownerId: 'demo_shop',
+            ownerId: uid || 'demo_shop',
             role,
             text: cleanText,
             inputMode,
@@ -442,21 +604,66 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
             localTime: nowTime,
           },
         ]);
+        if (!uid) return;
+      }
+
+      if (uid && navigator.onLine) {
+        try {
+          await setDoc(doc(db, 'users', uid, 'messages', msgId), {
+            ownerId: uid,
+            role,
+            text: cleanText,
+            inputMode,
+            summaryNote: cleanSummary,
+            createdAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${uid}/messages/${msgId}`);
+        }
+      }
+    },
+    [uid]
+  );
+
+  const recordAudit = useCallback(
+    async (entry: Omit<AuditLogEntry, 'id' | 'ownerId' | 'dateIso' | 'createdAt'>) => {
+      const logId = createSafeDocId('aud');
+      const dateIso = getTodayIso(0);
+      const safeReason = sanitizeString(entry.reason, BLUEPRINT_LIMITS.noteMaxLen, 'Inventory update');
+      const safeName = sanitizeString(entry.itemName, BLUEPRINT_LIMITS.itemNameMaxLen, 'Item');
+
+      if (!uid) {
+        setDemoAuditLogs((prev) => [
+          {
+            ...entry,
+            id: logId,
+            ownerId: 'demo_shop',
+            itemName: safeName,
+            reason: safeReason,
+            dateIso,
+          },
+          ...prev,
+        ]);
         return;
       }
 
-      const msgPath = `users/${uid}/messages/${msgId}`;
+      if (!navigator.onLine) return;
       try {
-        await setDoc(doc(db, 'users', uid, 'messages', msgId), {
+        await setDoc(doc(db, 'users', uid, 'auditLogs', logId), {
           ownerId: uid,
-          role,
-          text: cleanText,
-          inputMode,
-          summaryNote: cleanSummary,
+          ...(entry.itemId ? { itemId: entry.itemId } : {}),
+          itemName: safeName,
+          eventType: entry.eventType,
+          deltaQty: entry.deltaQty,
+          previousQty: Math.max(0, entry.previousQty),
+          newQty: Math.max(0, entry.newQty),
+          severity: entry.severity,
+          reason: safeReason,
+          dateIso,
           createdAt: serverTimestamp(),
         });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, msgPath);
+      } catch {
+        // Non-blocking audit telemetry
       }
     },
     [uid]
@@ -473,10 +680,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       source: TransactionSource;
     }) => {
       const txId = createSafeDocId('tx');
-      const nowTime = new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
       const safeItemName = sanitizeString(tx.itemName, BLUEPRINT_LIMITS.itemNameMaxLen, 'Item');
 
       if (!uid) {
@@ -498,7 +702,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      const txPath = `users/${uid}/transactions/${txId}`;
+      if (!navigator.onLine) return;
       try {
         await setDoc(doc(db, 'users', uid, 'transactions', txId), {
           ownerId: uid,
@@ -512,7 +716,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           createdAt: serverTimestamp(),
         });
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, txPath);
+        handleFirestoreError(error, OperationType.CREATE, `users/${uid}/transactions/${txId}`);
       }
     },
     [uid]
@@ -523,25 +727,26 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!uid) {
       setDemoItems(buildStarterDemoItems('demo_shop', today));
       setDemoTransactions(buildStarterTransactions('demo_shop'));
-      showToast(language === 'hi' ? 'सैंपल स्टॉक रीसेट हो गया।' : 'Sample kirana stock refreshed.');
+      setDemoCustomers(buildStarterCustomers('demo_shop', today));
+      setDemoUdhaar(buildStarterUdhaarEntries('demo_shop', today));
+      setDemoSuppliers(buildStarterSuppliers('demo_shop'));
+      setDemoPOs(buildStarterPurchaseOrders('demo_shop', today));
+      setDemoAuditLogs(buildStarterAuditLogs('demo_shop', today));
+      showToast(language === 'hi' ? 'सैंपल दुकान डेटा रीसेट हो गया।' : 'Sample smart retail dataset refreshed.');
       return;
     }
 
-    const starterItems = buildStarterDemoItems(uid, today);
-    const starterTx = buildStarterTransactions(uid);
     const batch = writeBatch(db);
-    for (const item of starterItems) {
+    for (const item of buildStarterDemoItems(uid, today)) {
       const { id, ...fields } = item;
-      const ref = doc(db, 'users', uid, 'items', id);
-      batch.set(ref, {
+      batch.set(doc(db, 'users', uid, 'items', id), {
         ...fields,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
-    for (const tx of starterTx) {
-      const ref = doc(db, 'users', uid, 'transactions', createSafeDocId('tx'));
-      batch.set(ref, {
+    for (const tx of buildStarterTransactions(uid)) {
+      batch.set(doc(db, 'users', uid, 'transactions', createSafeDocId('tx')), {
         ownerId: uid,
         itemId: tx.itemId,
         itemName: tx.itemName,
@@ -551,6 +756,37 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         totalAmount: tx.totalAmount,
         source: tx.source,
         createdAt: serverTimestamp(),
+      });
+    }
+    for (const c of buildStarterCustomers(uid, today)) {
+      const { id, ...fields } = c;
+      batch.set(doc(db, 'users', uid, 'customers', id), {
+        ...fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const u of buildStarterUdhaarEntries(uid, today)) {
+      const { id, ...fields } = u;
+      batch.set(doc(db, 'users', uid, 'udhaarEntries', id), {
+        ...fields,
+        createdAt: serverTimestamp(),
+      });
+    }
+    for (const s of buildStarterSuppliers(uid)) {
+      const { id, ...fields } = s;
+      batch.set(doc(db, 'users', uid, 'suppliers', id), {
+        ...fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const p of buildStarterPurchaseOrders(uid, today)) {
+      const { id, ...fields } = p;
+      batch.set(doc(db, 'users', uid, 'purchaseOrders', id), {
+        ...fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
     }
     batch.update(doc(db, 'users', uid), {
@@ -563,8 +799,8 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile((prev) => (prev ? { ...prev, hasSeededDemo: true } : prev));
       showToast(
         language === 'hi'
-          ? '8 सैंपल किराना आइटम आपके खाते में जुड़ गए!'
-          : 'Loaded 8 starter kirana items to your synced shop.'
+          ? 'किराना स्टॉक, ग्राहक उधार और सप्लायर डेटा लोड हो गया!'
+          : 'Loaded starter stock, Udhaar CRM & suppliers into your cloud shop.'
       );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
@@ -579,6 +815,10 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       quantity: number;
       unit?: string;
       unitPrice?: number;
+      costPrice?: number;
+      gstRate?: number;
+      barcode?: string;
+      supplierId?: string;
       avgDailySales?: number;
       explicitExpiryIso?: string;
       source?: TransactionSource;
@@ -588,6 +828,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanName = sanitizeString(input.name, BLUEPRINT_LIMITS.itemNameMaxLen, 'Grocery Item');
       const fallbackCat = normalizeCategory(input.category || 'packaged');
       const shelfInfo = lookupShelfLife(cleanName, input.localName || '', fallbackCat);
+      const resolvedCat = input.category ? normalizeCategory(input.category) : shelfInfo.category;
 
       const resolvedUnit = sanitizeString(
         input.unit || shelfInfo.unit,
@@ -603,6 +844,12 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         typeof input.unitPrice === 'number' && input.unitPrice > 0
           ? Math.round(input.unitPrice)
           : shelfInfo.unitPrice;
+      const resolvedCost =
+        typeof input.costPrice === 'number' && input.costPrice > 0
+          ? Number(input.costPrice.toFixed(2))
+          : Math.max(1, Math.round(resolvedPrice * 0.84));
+      const resolvedGst =
+        typeof input.gstRate === 'number' ? input.gstRate : defaultGstRate(resolvedCat);
       const resolvedDailySales =
         typeof input.avgDailySales === 'number' && input.avgDailySales > 0
           ? input.avgDailySales
@@ -613,39 +860,58 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? input.explicitExpiryIso
           : addDaysIso(today, shelfInfo.shelfLifeDays);
 
-      // Check for matching existing active item
       const existing = items.find(
         (it) =>
           it.status === 'active' &&
           (it.name.toLowerCase() === cleanName.toLowerCase() ||
+            (input.barcode && it.barcode && it.barcode === input.barcode) ||
             (resolvedLocalName &&
               it.localName.toLowerCase().includes(resolvedLocalName.toLowerCase().split('/')[0].trim())))
       );
 
+      if (uid && !navigator.onLine) {
+        enqueueOfflineAction({
+          kind: 'restock',
+          label: `+${qty} ${cleanName}`,
+          payload: input as unknown as Record<string, unknown>,
+        });
+        showToast(language === 'hi' ? 'ऑफ़लाइन सेव हुआ — नेट आने पर सिंक होगा।' : 'Saved offline — will sync automatically.');
+      }
+
       if (existing) {
-        const nextQty = existing.quantity + qty;
+        const fefo = addFefoBatch(existing, qty, today, validExplicitExpiry, resolvedCost);
         const updatedItem: InventoryItem = {
           ...existing,
-          quantity: nextQty,
-          expiryDateIso: validExplicitExpiry,
+          quantity: fefo.totalQuantity,
+          expiryDateIso: fefo.earliestExpiryIso,
           addedAtIso: today,
           discountPercent: 0,
+          batches: fefo.updatedBatches,
+          costPrice: resolvedCost,
+          barcode: input.barcode || existing.barcode,
+          gstRate: input.gstRate ?? existing.gstRate ?? resolvedGst,
+          supplierId: input.supplierId || existing.supplierId,
         };
 
-        if (!uid) {
-          setDemoItems((prev) => prev.map((it) => (it.id === existing.id ? updatedItem : it)));
+        if (!uid || !navigator.onLine) {
+          if (!uid) setDemoItems((prev) => prev.map((it) => (it.id === existing.id ? updatedItem : it)));
+          else setCloudItems((prev) => prev.map((it) => (it.id === existing.id ? updatedItem : it)));
         } else {
-          const itemPath = `users/${uid}/items/${existing.id}`;
           try {
             await updateDoc(doc(db, 'users', uid, 'items', existing.id), {
-              quantity: nextQty,
-              expiryDateIso: validExplicitExpiry,
+              quantity: fefo.totalQuantity,
+              expiryDateIso: fefo.earliestExpiryIso,
               addedAtIso: today,
               discountPercent: 0,
+              batches: fefo.updatedBatches,
+              costPrice: resolvedCost,
+              ...(updatedItem.barcode ? { barcode: updatedItem.barcode } : {}),
+              gstRate: updatedItem.gstRate ?? resolvedGst,
+              ...(updatedItem.supplierId ? { supplierId: updatedItem.supplierId } : {}),
               updatedAt: serverTimestamp(),
             });
           } catch (error) {
-            handleFirestoreError(error, OperationType.UPDATE, itemPath);
+            handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/items/${existing.id}`);
           }
         }
 
@@ -654,36 +920,61 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           itemName: existing.name,
           type: 'purchase',
           quantity: qty,
-          unitPrice: existing.unitPrice,
-          totalAmount: qty * existing.unitPrice,
+          unitPrice: resolvedCost,
+          totalAmount: qty * resolvedCost,
           source: input.source || 'manual',
+        });
+
+        await recordAudit({
+          itemId: existing.id,
+          itemName: existing.name,
+          eventType: 'stock_add',
+          deltaQty: qty,
+          previousQty: existing.quantity,
+          newQty: fefo.totalQuantity,
+          severity: 'info',
+          reason: `Added FEFO batch (+${qty} ${existing.unit}, Exp ${formatShortDate(validExplicitExpiry)})`,
         });
 
         return updatedItem;
       }
 
       const itemId = createSafeDocId('item');
+      const initialBatch = [
+        {
+          batchId: `b_${Date.now().toString(36).slice(-5)}`,
+          quantity: qty,
+          addedAtIso: today,
+          expiryDateIso: validExplicitExpiry,
+          costPrice: resolvedCost,
+        },
+      ];
       const newItem: InventoryItem = {
         id: itemId,
         ownerId: uid || 'demo_shop',
         name: cleanName,
         localName: resolvedLocalName,
-        category: input.category ? normalizeCategory(input.category) : shelfInfo.category,
+        category: resolvedCat,
         quantity: qty,
         unit: resolvedUnit,
         unitPrice: resolvedPrice,
+        costPrice: resolvedCost,
+        gstRate: resolvedGst,
+        ...(input.barcode ? { barcode: sanitizeString(input.barcode, BLUEPRINT_LIMITS.barcodeMaxLen) } : {}),
+        ...(input.supplierId ? { supplierId: input.supplierId } : {}),
         avgDailySales: resolvedDailySales,
         shelfLifeDays: shelfInfo.shelfLifeDays,
         addedAtIso: today,
         expiryDateIso: validExplicitExpiry,
         discountPercent: 0,
         status: 'active',
+        batches: initialBatch,
       };
 
-      if (!uid) {
-        setDemoItems((prev) => [newItem, ...prev]);
+      if (!uid || !navigator.onLine) {
+        if (!uid) setDemoItems((prev) => [newItem, ...prev]);
+        else setCloudItems((prev) => [newItem, ...prev]);
       } else {
-        const itemPath = `users/${uid}/items/${itemId}`;
         try {
           const { id: _ignoreId, ...fields } = newItem;
           await setDoc(doc(db, 'users', uid, 'items', itemId), {
@@ -692,7 +983,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: serverTimestamp(),
           });
         } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, itemPath);
+          handleFirestoreError(error, OperationType.CREATE, `users/${uid}/items/${itemId}`);
         }
       }
 
@@ -701,14 +992,25 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         itemName: newItem.name,
         type: 'purchase',
         quantity: qty,
-        unitPrice: newItem.unitPrice,
-        totalAmount: qty * newItem.unitPrice,
+        unitPrice: resolvedCost,
+        totalAmount: qty * resolvedCost,
         source: input.source || 'manual',
+      });
+
+      await recordAudit({
+        itemId,
+        itemName: newItem.name,
+        eventType: 'stock_add',
+        deltaQty: qty,
+        previousQty: 0,
+        newQty: qty,
+        severity: 'info',
+        reason: `New SKU added (+${qty} ${resolvedUnit}, Exp ${formatShortDate(validExplicitExpiry)})`,
       });
 
       return newItem;
     },
-    [items, uid, logTransaction]
+    [items, uid, enqueueOfflineAction, showToast, language, logTransaction, recordAudit]
   );
 
   const recordSale = useCallback(
@@ -717,24 +1019,43 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!target || target.quantity <= 0) return;
 
       const soldQty = Math.min(target.quantity, Math.max(1, Math.round(qty)));
-      const nextQty = Math.max(0, target.quantity - soldQty);
+      const fefo = deductFefoBatches(target, soldQty);
       const effectivePrice = Math.round(
         target.unitPrice * (1 - (target.discountPercent || 0) / 100)
       );
 
-      if (!uid) {
-        setDemoItems((prev) =>
-          prev.map((it) => (it.id === itemId ? { ...it, quantity: nextQty } : it))
-        );
+      if (uid && !navigator.onLine) {
+        enqueueOfflineAction({
+          kind: 'sale',
+          label: `Sold ${soldQty} ${target.name}`,
+          payload: { itemId, qty: soldQty, source },
+        });
+      }
+
+      if (!uid || !navigator.onLine) {
+        const updater = (prev: InventoryItem[]) =>
+          prev.map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  quantity: fefo.remainingQuantity,
+                  batches: fefo.updatedBatches,
+                  expiryDateIso: fefo.nextExpiryIso,
+                }
+              : it
+          );
+        if (!uid) setDemoItems(updater);
+        else setCloudItems(updater);
       } else {
-        const itemPath = `users/${uid}/items/${itemId}`;
         try {
           await updateDoc(doc(db, 'users', uid, 'items', itemId), {
-            quantity: nextQty,
+            quantity: fefo.remainingQuantity,
+            batches: fefo.updatedBatches,
+            expiryDateIso: fefo.nextExpiryIso,
             updatedAt: serverTimestamp(),
           });
         } catch (error) {
-          handleFirestoreError(error, OperationType.UPDATE, itemPath);
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/items/${itemId}`);
         }
       }
 
@@ -747,8 +1068,24 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         totalAmount: soldQty * effectivePrice,
         source,
       });
+
+      const isAbnormalDrop =
+        target.quantity >= 10 && soldQty / target.quantity >= 0.65 && soldQty >= Math.max(8, target.avgDailySales * 2.5);
+
+      await recordAudit({
+        itemId: target.id,
+        itemName: target.name,
+        eventType: isAbnormalDrop ? 'anomaly_flag' : 'stock_sale',
+        deltaQty: -soldQty,
+        previousQty: target.quantity,
+        newQty: fefo.remainingQuantity,
+        severity: isAbnormalDrop ? 'warning' : 'info',
+        reason: isAbnormalDrop
+          ? `Large single deduction (-${soldQty} ${target.unit}) via ${source} — FEFO batch applied`
+          : `Sold ${soldQty} ${target.unit} via ${source} (FEFO auto-deducted)`,
+      });
     },
-    [items, uid, logTransaction]
+    [items, uid, enqueueOfflineAction, logTransaction, recordAudit]
   );
 
   const applyItemDiscount = useCallback(
@@ -762,14 +1099,13 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           prev.map((it) => (it.id === itemId ? { ...it, discountPercent: bounded } : it))
         );
       } else {
-        const itemPath = `users/${uid}/items/${itemId}`;
         try {
           await updateDoc(doc(db, 'users', uid, 'items', itemId), {
             discountPercent: bounded,
             updatedAt: serverTimestamp(),
           });
         } catch (error) {
-          handleFirestoreError(error, OperationType.UPDATE, itemPath);
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/items/${itemId}`);
         }
       }
 
@@ -783,42 +1119,608 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         source: 'quick_action',
       });
 
+      await recordAudit({
+        itemId: target.id,
+        itemName: target.name,
+        eventType: 'discount_change',
+        deltaQty: 0,
+        previousQty: target.quantity,
+        newQty: target.quantity,
+        severity: 'info',
+        reason: `Set shelf clearance discount to ${bounded}%`,
+      });
+
       showToast(
         language === 'hi'
           ? `${target.name} पर ${bounded}% छूट लागू हुई।`
-          : `Applied ${bounded}% front-shelf discount on ${target.name}.`
+          : `Applied ${bounded}% clearance discount on ${target.name}.`
       );
     },
-    [items, uid, logTransaction, language, showToast]
+    [items, uid, logTransaction, recordAudit, language, showToast]
   );
 
   const deleteInventoryItem = useCallback(
     async (itemId: string) => {
+      const target = items.find((it) => it.id === itemId);
       if (!uid) {
         setDemoItems((prev) => prev.filter((it) => it.id !== itemId));
-        showToast(language === 'hi' ? 'आइटम हटाया गया।' : 'Item removed from stock.');
-        return;
+      } else {
+        try {
+          await deleteDoc(doc(db, 'users', uid, 'items', itemId));
+        } catch (error) {
+          handleFirestoreError(error, OperationType.DELETE, `users/${uid}/items/${itemId}`);
+        }
       }
 
-      const itemPath = `users/${uid}/items/${itemId}`;
-      try {
-        await deleteDoc(doc(db, 'users', uid, 'items', itemId));
-        showToast(language === 'hi' ? 'आइटम हटाया गया।' : 'Item removed from stock.');
-      } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, itemPath);
+      if (target) {
+        await recordAudit({
+          itemId: target.id,
+          itemName: target.name,
+          eventType: 'stock_delete',
+          deltaQty: -target.quantity,
+          previousQty: target.quantity,
+          newQty: 0,
+          severity: target.quantity > 0 ? 'critical' : 'info',
+          reason:
+            target.quantity > 0
+              ? `Removed SKU while ${target.quantity} ${target.unit} remained in stock`
+              : `Removed empty SKU from catalog`,
+        });
       }
+
+      showToast(language === 'hi' ? 'आइटम हटाया गया।' : 'Item removed from stock.');
+    },
+    [items, uid, recordAudit, language, showToast]
+  );
+
+  // Udhaar & Customer CRM
+  const addCustomer = useCallback(
+    async (input: { name: string; phone: string; openingUdhaar?: number; notes?: string }) => {
+      const id = createSafeDocId('cust');
+      const today = getTodayIso(0);
+      const opening = Math.max(0, Math.round(input.openingUdhaar || 0));
+      const record: CustomerRecord = {
+        id,
+        ownerId: uid || 'demo_shop',
+        name: sanitizeString(input.name, BLUEPRINT_LIMITS.ownerNameMaxLen, 'Customer'),
+        phone: sanitizeString(input.phone, BLUEPRINT_LIMITS.phoneMaxLen, ''),
+        udhaarBalance: opening,
+        loyaltyPoints: 0,
+        totalSpent: 0,
+        visitCount: 0,
+        lastActivityIso: today,
+        ...(input.notes ? { notes: sanitizeString(input.notes, BLUEPRINT_LIMITS.noteMaxLen) } : {}),
+      };
+
+      if (!uid) {
+        setDemoCustomers((prev) => [record, ...prev]);
+      } else {
+        const { id: _ignore, ...fields } = record;
+        try {
+          await setDoc(doc(db, 'users', uid, 'customers', id), {
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${uid}/customers/${id}`);
+        }
+      }
+
+      if (opening > 0) {
+        const entryId = createSafeDocId('ud');
+        const entry: UdhaarEntry = {
+          id: entryId,
+          ownerId: uid || 'demo_shop',
+          customerId: id,
+          customerName: record.name,
+          type: 'credit',
+          amount: opening,
+          note: 'Opening Udhaar balance',
+          dateIso: today,
+        };
+        if (!uid) {
+          setDemoUdhaar((prev) => [entry, ...prev]);
+        } else {
+          const { id: _i, ...uFields } = entry;
+          await setDoc(doc(db, 'users', uid, 'udhaarEntries', entryId), {
+            ...uFields,
+            createdAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
+
+      showToast(language === 'hi' ? `${record.name} ग्राहक जुड़ गए।` : `Added customer ${record.name}.`);
+      return record;
     },
     [uid, language, showToast]
   );
 
+  const recordUdhaarEntry = useCallback(
+    async (input: {
+      customerId: string;
+      type: 'credit' | 'payment';
+      amount: number;
+      note: string;
+      invoiceId?: string;
+    }) => {
+      const cust = customers.find((c) => c.id === input.customerId);
+      if (!cust) return;
+      const amt = Math.max(1, Math.round(input.amount));
+      const nextBalance =
+        input.type === 'credit'
+          ? cust.udhaarBalance + amt
+          : Math.max(0, cust.udhaarBalance - amt);
+      const today = getTodayIso(0);
+      const entryId = createSafeDocId('ud');
+      const cleanNote = sanitizeString(
+        input.note,
+        BLUEPRINT_LIMITS.noteMaxLen,
+        input.type === 'credit' ? 'Udhaar given' : 'Payment received'
+      );
+
+      const entry: UdhaarEntry = {
+        id: entryId,
+        ownerId: uid || 'demo_shop',
+        customerId: cust.id,
+        customerName: cust.name,
+        type: input.type,
+        amount: amt,
+        note: cleanNote,
+        ...(input.invoiceId ? { invoiceId: input.invoiceId } : {}),
+        dateIso: today,
+      };
+
+      if (uid && !navigator.onLine) {
+        enqueueOfflineAction({
+          kind: 'udhaar',
+          label: `${input.type === 'credit' ? '+' : '-'}₹${amt} ${cust.name}`,
+          payload: input as unknown as Record<string, unknown>,
+        });
+      }
+
+      if (!uid || !navigator.onLine) {
+        const custUpdater = (prev: CustomerRecord[]) =>
+          prev.map((c) =>
+            c.id === cust.id ? { ...c, udhaarBalance: nextBalance, lastActivityIso: today } : c
+          );
+        if (!uid) {
+          setDemoCustomers(custUpdater);
+          setDemoUdhaar((prev) => [entry, ...prev]);
+        } else {
+          setCloudCustomers(custUpdater);
+          setCloudUdhaar((prev) => [entry, ...prev]);
+        }
+      } else {
+        try {
+          await updateDoc(doc(db, 'users', uid, 'customers', cust.id), {
+            udhaarBalance: nextBalance,
+            lastActivityIso: today,
+            updatedAt: serverTimestamp(),
+          });
+          const { id: _i, ...uFields } = entry;
+          await setDoc(doc(db, 'users', uid, 'udhaarEntries', entryId), {
+            ...uFields,
+            createdAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.WRITE, `users/${uid}/udhaarEntries/${entryId}`);
+        }
+      }
+
+      showToast(
+        input.type === 'credit'
+          ? language === 'hi'
+            ? `${cust.name} के खाते में ₹${amt} उधार जुड़ा।`
+            : `Added ₹${amt} Udhaar to ${cust.name}.`
+          : language === 'hi'
+            ? `${cust.name} से ₹${amt} प्राप्त हुए।`
+            : `Recorded ₹${amt} payment from ${cust.name}.`
+      );
+    },
+    [customers, uid, enqueueOfflineAction, language, showToast]
+  );
+
+  const redeemLoyaltyPoints = useCallback(
+    async (customerId: string, points: number) => {
+      const cust = customers.find((c) => c.id === customerId);
+      if (!cust || points <= 0 || cust.loyaltyPoints < points) return;
+      const nextPoints = Math.max(0, cust.loyaltyPoints - Math.round(points));
+      const today = getTodayIso(0);
+
+      if (!uid) {
+        setDemoCustomers((prev) =>
+          prev.map((c) =>
+            c.id === customerId ? { ...c, loyaltyPoints: nextPoints, lastActivityIso: today } : c
+          )
+        );
+      } else {
+        try {
+          await updateDoc(doc(db, 'users', uid, 'customers', customerId), {
+            loyaltyPoints: nextPoints,
+            lastActivityIso: today,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/customers/${customerId}`);
+        }
+      }
+      showToast(
+        language === 'hi'
+          ? `${cust.name} के ${points} लॉयल्टी पॉइंट्स रिडीम हुए।`
+          : `Redeemed ${points} loyalty points for ${cust.name}.`
+      );
+    },
+    [customers, uid, language, showToast]
+  );
+
+  // Smart POS Billing
+  const createPOSInvoice = useCallback(
+    async (input: {
+      cart: Array<{ itemId: string; quantity: number }>;
+      customerId?: string;
+      customerName: string;
+      customerPhone?: string;
+      paymentMode: 'cash' | 'upi' | 'udhaar';
+      redeemPoints?: number;
+    }): Promise<POSInvoice | null> => {
+      if (input.cart.length === 0) return null;
+      const today = getTodayIso(0);
+      const invoiceId = createSafeDocId('inv');
+      const invoiceNumber = `DD-${today.replace(/-/g, '').slice(2)}-${String(invoices.length + 101)}`;
+
+      const invoiceItems: POSInvoiceItem[] = [];
+      let subtotal = 0;
+      let totalTax = 0;
+
+      for (const line of input.cart) {
+        const item = items.find((it) => it.id === line.itemId);
+        if (!item || line.quantity <= 0) continue;
+        const qty = Math.min(item.quantity, Math.max(1, Math.round(line.quantity)));
+        if (qty <= 0) continue;
+
+        const gstRate = item.gstRate ?? defaultGstRate(item.category);
+        const discountedUnit = +(item.unitPrice * (1 - (item.discountPercent || 0) / 100)).toFixed(2);
+        const lineGross = +(discountedUnit * qty).toFixed(2);
+        // Indian retail MRP is GST-inclusive: back-calculate taxable base & GST cleanly
+        const taxableBase = +(lineGross / (1 + gstRate / 100)).toFixed(2);
+        const lineTax = +(lineGross - taxableBase).toFixed(2);
+
+        subtotal += taxableBase;
+        totalTax += lineTax;
+
+        invoiceItems.push({
+          itemId: item.id,
+          name: item.name,
+          quantity: qty,
+          unit: item.unit,
+          unitPrice: discountedUnit,
+          discountPercent: item.discountPercent || 0,
+          gstRate,
+          lineTotal: lineGross,
+        });
+      }
+
+      if (invoiceItems.length === 0) return null;
+
+      const cgst = +(totalTax / 2).toFixed(2);
+      const sgst = +(totalTax / 2).toFixed(2);
+      const loyaltyDiscount = Math.max(0, Math.round((input.redeemPoints || 0) * 0.5)); // 2 pts = ₹1
+      const grandTotal = Math.max(0, Math.round(subtotal + cgst + sgst - loyaltyDiscount));
+
+      const invoice: POSInvoice = {
+        id: invoiceId,
+        ownerId: uid || 'demo_shop',
+        invoiceNumber,
+        ...(input.customerId ? { customerId: input.customerId } : {}),
+        customerName: sanitizeString(input.customerName, BLUEPRINT_LIMITS.ownerNameMaxLen, 'Walk-in Customer'),
+        ...(input.customerPhone ? { customerPhone: sanitizeString(input.customerPhone, BLUEPRINT_LIMITS.phoneMaxLen) } : {}),
+        paymentMode: input.paymentMode,
+        items: invoiceItems,
+        subtotal: +subtotal.toFixed(2),
+        cgst,
+        sgst,
+        loyaltyDiscount,
+        grandTotal,
+        dateIso: today,
+      };
+
+      // Deduct stock via FEFO for every billed item
+      for (const line of invoiceItems) {
+        await recordSale(line.itemId, line.quantity, navigator.onLine ? 'pos_billing' : 'offline_sync');
+      }
+
+      // Persist invoice
+      if (!uid || !navigator.onLine) {
+        if (!uid) setDemoInvoices((prev) => [invoice, ...prev]);
+        else {
+          setCloudInvoices((prev) => [invoice, ...prev]);
+          enqueueOfflineAction({
+            kind: 'pos_invoice',
+            label: `Invoice ${invoiceNumber} (₹${grandTotal})`,
+            payload: invoice as unknown as Record<string, unknown>,
+          });
+        }
+      } else {
+        const { id: _i, ...invFields } = invoice;
+        try {
+          await setDoc(doc(db, 'users', uid, 'invoices', invoiceId), {
+            ...invFields,
+            createdAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${uid}/invoices/${invoiceId}`);
+        }
+      }
+
+      // Update customer loyalty points, total spend, and Udhaar if applicable
+      if (input.customerId) {
+        const cust = customers.find((c) => c.id === input.customerId);
+        if (cust) {
+          const earnedPoints = Math.floor(grandTotal / 50); // 1 point per ₹50 spent
+          const redeemed = Math.min(cust.loyaltyPoints, Math.max(0, Math.round(input.redeemPoints || 0)));
+          const nextPoints = Math.max(0, cust.loyaltyPoints - redeemed + earnedPoints);
+          const nextUdhaar =
+            input.paymentMode === 'udhaar' ? cust.udhaarBalance + grandTotal : cust.udhaarBalance;
+          const nextTotalSpent = cust.totalSpent + grandTotal;
+          const nextVisits = cust.visitCount + 1;
+
+          if (!uid || !navigator.onLine) {
+            const updater = (prev: CustomerRecord[]) =>
+              prev.map((c) =>
+                c.id === cust.id
+                  ? {
+                      ...c,
+                      udhaarBalance: nextUdhaar,
+                      loyaltyPoints: nextPoints,
+                      totalSpent: nextTotalSpent,
+                      visitCount: nextVisits,
+                      lastActivityIso: today,
+                    }
+                  : c
+              );
+            if (!uid) setDemoCustomers(updater);
+            else setCloudCustomers(updater);
+          } else {
+            await updateDoc(doc(db, 'users', uid, 'customers', cust.id), {
+              udhaarBalance: nextUdhaar,
+              loyaltyPoints: nextPoints,
+              totalSpent: nextTotalSpent,
+              visitCount: nextVisits,
+              lastActivityIso: today,
+              updatedAt: serverTimestamp(),
+            }).catch(() => {});
+          }
+
+          if (input.paymentMode === 'udhaar' && grandTotal > 0) {
+            const udId = createSafeDocId('ud');
+            const udEntry: UdhaarEntry = {
+              id: udId,
+              ownerId: uid || 'demo_shop',
+              customerId: cust.id,
+              customerName: cust.name,
+              type: 'credit',
+              amount: grandTotal,
+              note: `POS Invoice ${invoiceNumber}`,
+              invoiceId,
+              dateIso: today,
+            };
+            if (!uid) setDemoUdhaar((prev) => [udEntry, ...prev]);
+            else if (navigator.onLine) {
+              const { id: _ignore, ...uFields } = udEntry;
+              await setDoc(doc(db, 'users', uid, 'udhaarEntries', udId), {
+                ...uFields,
+                createdAt: serverTimestamp(),
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+
+      showToast(
+        language === 'hi'
+          ? `बिल ${invoiceNumber} (₹${grandTotal}) बन गया और स्टॉक कम हो गया!`
+          : `Invoice ${invoiceNumber} (₹${grandTotal}) generated & FEFO stock deducted.`
+      );
+      return invoice;
+    },
+    [items, invoices.length, customers, uid, recordSale, enqueueOfflineAction, language, showToast]
+  );
+
+  // Suppliers & Purchase Orders
+  const addSupplier = useCallback(
+    async (input: {
+      name: string;
+      phone: string;
+      city: string;
+      categories: ItemCategory[];
+      leadTimeDays: number;
+      notes?: string;
+    }) => {
+      const id = createSafeDocId('sup');
+      const record: SupplierRecord = {
+        id,
+        ownerId: uid || 'demo_shop',
+        name: sanitizeString(input.name, BLUEPRINT_LIMITS.ownerNameMaxLen, 'Supplier'),
+        phone: sanitizeString(input.phone, BLUEPRINT_LIMITS.phoneMaxLen, ''),
+        city: sanitizeString(input.city, 60, 'Local Mandi'),
+        categories: input.categories.length > 0 ? input.categories.slice(0, 6) : ['packaged'],
+        leadTimeDays: Math.max(0, Math.min(90, Math.round(input.leadTimeDays || 1))),
+        rating: 4.5,
+        ...(input.notes ? { notes: sanitizeString(input.notes, BLUEPRINT_LIMITS.noteMaxLen) } : {}),
+      };
+
+      if (!uid) {
+        setDemoSuppliers((prev) => [record, ...prev]);
+      } else {
+        const { id: _i, ...fields } = record;
+        try {
+          await setDoc(doc(db, 'users', uid, 'suppliers', id), {
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${uid}/suppliers/${id}`);
+        }
+      }
+      showToast(language === 'hi' ? `${record.name} सप्लायर जुड़ गया।` : `Added supplier ${record.name}.`);
+      return record;
+    },
+    [uid, language, showToast]
+  );
+
+  const createPurchaseOrder = useCallback(
+    async (input: { supplierId: string; items: PurchaseOrderItem[] }) => {
+      const supplier = suppliers.find((s) => s.id === input.supplierId);
+      if (!supplier || input.items.length === 0) return null;
+      const id = createSafeDocId('po');
+      const today = getTodayIso(0);
+      const totalCost = Math.round(
+        input.items.reduce((sum, li) => sum + li.quantity * li.unitCost, 0)
+      );
+
+      const po: PurchaseOrder = {
+        id,
+        ownerId: uid || 'demo_shop',
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+        status: 'ordered',
+        items: input.items.slice(0, 50),
+        totalCost,
+        orderDateIso: today,
+      };
+
+      if (!uid) {
+        setDemoPOs((prev) => [po, ...prev]);
+      } else {
+        const { id: _i, ...fields } = po;
+        try {
+          await setDoc(doc(db, 'users', uid, 'purchaseOrders', id), {
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${uid}/purchaseOrders/${id}`);
+        }
+      }
+      showToast(
+        language === 'hi'
+          ? `${supplier.name} के लिए ₹${totalCost} का परचेज़ ऑर्डर बना।`
+          : `Created PO for ${supplier.name} (₹${totalCost}).`
+      );
+      return po;
+    },
+    [suppliers, uid, language, showToast]
+  );
+
+  const receivePurchaseOrder = useCallback(
+    async (poId: string) => {
+      const po = purchaseOrders.find((p) => p.id === poId);
+      if (!po || po.status === 'received') return;
+      const today = getTodayIso(0);
+
+      for (const li of po.items) {
+        const matched = items.find((it) => it.id === li.itemId || it.name.toLowerCase() === li.itemName.toLowerCase());
+        await addOrRestockItem({
+          name: matched ? matched.name : li.itemName,
+          localName: matched?.localName,
+          category: matched?.category,
+          quantity: li.quantity,
+          unit: li.unit,
+          unitPrice: matched?.unitPrice,
+          costPrice: li.unitCost,
+          supplierId: po.supplierId,
+          source: 'manual',
+        });
+      }
+
+      if (!uid) {
+        setDemoPOs((prev) =>
+          prev.map((p) => (p.id === poId ? { ...p, status: 'received', receivedDateIso: today } : p))
+        );
+      } else {
+        try {
+          await updateDoc(doc(db, 'users', uid, 'purchaseOrders', poId), {
+            status: 'received',
+            receivedDateIso: today,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/purchaseOrders/${poId}`);
+        }
+      }
+
+      showToast(
+        language === 'hi'
+          ? `${po.supplierName} का माल स्टॉक में जुड़ गया!`
+          : `PO received! ${po.items.length} items restocked with fresh FEFO batches.`
+      );
+    },
+    [purchaseOrders, items, uid, addOrRestockItem, language, showToast]
+  );
+
+  // Offline auto-sync on reconnect
+  const syncOfflineQueue = useCallback(async () => {
+    if (!navigator.onLine || offlineQueue.length === 0) return;
+    const queueCopy = [...offlineQueue];
+    setOfflineQueue([]);
+
+    for (const act of queueCopy) {
+      try {
+        if (act.kind === 'sale') {
+          const p = act.payload as { itemId: string; qty: number };
+          await recordSale(p.itemId, p.qty, 'offline_sync');
+        } else if (act.kind === 'restock') {
+          await addOrRestockItem({
+            ...(act.payload as Parameters<typeof addOrRestockItem>[0]),
+            source: 'offline_sync',
+          });
+        } else if (act.kind === 'udhaar') {
+          await recordUdhaarEntry(act.payload as Parameters<typeof recordUdhaarEntry>[0]);
+        } else if (act.kind === 'pos_invoice' && uid) {
+          const inv = act.payload as unknown as POSInvoice;
+          const { id, ...fields } = inv;
+          await setDoc(doc(db, 'users', uid, 'invoices', id), {
+            ...fields,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Keep moving through remaining offline entries
+      }
+    }
+
+    showToast(
+      language === 'hi'
+        ? `${queueCopy.length} ऑफ़लाइन एंट्री सिंक हो गईं!`
+        : `Synced ${queueCopy.length} offline entries to cloud.`
+    );
+  }, [offlineQueue, recordSale, addOrRestockItem, recordUdhaarEntry, uid, language, showToast]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncOfflineQueue();
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [syncOfflineQueue]);
+
+  // Fast Local Hindi/Hinglish/English Parser (supports stock, sales, Udhaar, expiry/balance queries)
   const parseHinglishLocally = useCallback(
     (rawText: string): { parsed: ParsedEntryResponse; highConfidence: boolean } => {
-      // Convert Devanagari numerals (०-९) to ASCII digits
       const devanagariFixed = rawText.replace(/[०-९]/g, (ch) =>
         String(ch.charCodeAt(0) - 0x0966)
       );
 
-      // Convert common spoken Hindi / English number words to digits
       const wordNums: Record<string, string> = {
         ek: '1', one: '1', एक: '1',
         do: '2', two: '2', दो: '2',
@@ -830,25 +1732,113 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         aath: '8', eight: '8', आठ: '8',
         nau: '9', nine: '9', नौ: '9',
         das: '10', ten: '10', दस: '10',
-        gyarah: '11', eleven: '11',
         barah: '12', twelve: '12',
         pandrah: '15', fifteen: '15', पंद्रह: '15',
         bees: '20', twenty: '20', बीस: '20',
         pachees: '25', pachis: '25', पच्चीस: '25',
         tees: '30', thirty: '30', तीस: '30',
         pachaas: '50', pachas: '50', fifty: '50', पचास: '50',
+        sau: '100', hundred: '100', सौ: '100',
       };
 
       const normalizedText = devanagariFixed
         .split(/\s+/)
         .map((tok) => {
           const low = tok.toLowerCase().replace(/[.,!?]/g, '');
-          // Don't convert "do" in "kar do" / "daal do" / "add kar do"
           return low !== 'do' && wordNums[low] ? wordNums[low] : tok;
         })
         .join(' ');
 
       const lower = normalizedText.toLowerCase();
+
+      // 1. Check Expiry Query
+      if (/\b(expir|expiry|kharab|khatam hone)\b|एक्सपायर|खराब/.test(lower) && /\b(kaun|which|check|batao|show|list|kya|kitne)\b|\?|कौन|बताओ|चेक/.test(lower)) {
+        return {
+          highConfidence: true,
+          parsed: {
+            intent: 'check_expiry',
+            entries: [],
+            replyEn: 'Checking your FEFO batch expiry schedule…',
+            replyHi: 'आपकी FEFO एक्सपायरी लिस्ट चेक कर रहा हूँ…',
+          },
+        };
+      }
+
+      // 2. Check Customer Udhaar Balance Query
+      if (/\b(udhaar|udhar|khata|balance|baaki|baki|due)\b|उधार|बाकी|खाता/.test(lower) && /\b(kitna|how much|check|batao|show|hai)\b|\?|कितना|बताओ/.test(lower)) {
+        const matchedCustomer = customers.find((c) => {
+          const first = c.name.toLowerCase().split(' ')[0];
+          return lower.includes(c.name.toLowerCase()) || (first.length >= 3 && lower.includes(first));
+        });
+        return {
+          highConfidence: true,
+          parsed: {
+            intent: 'check_udhaar',
+            queryTarget: matchedCustomer?.name || '',
+            entries: [],
+            replyEn: 'Checking customer Udhaar ledger…',
+            replyHi: 'ग्राहक का उधार खाता चेक कर रहा हूँ…',
+          },
+        };
+      }
+
+      // 3. Udhaar Credit / Payment Entry (e.g. "Ramesh 250 udhaar likh do" or "Ramesh ne 500 jama kiye")
+      if (/\b(udhaar|udhar|khata|credit|jama|chukaya|paid)\b|उधार|जमा|चुकाया/.test(lower)) {
+        const amtMatch = lower.match(/\b(\d+)\b/);
+        const matchedCustomer = customers.find((c) => {
+          const first = c.name.toLowerCase().split(' ')[0];
+          return lower.includes(c.name.toLowerCase()) || (first.length >= 3 && lower.includes(first));
+        });
+        if (amtMatch && matchedCustomer) {
+          const isPayment = /\b(jama|chukaya|paid|diya|wapas|received|payment)\b|जमा|चुकाया|दिया/.test(lower);
+          const amt = parseInt(amtMatch[1], 10);
+          return {
+            highConfidence: true,
+            parsed: {
+              intent: isPayment ? 'udhaar_payment' : 'udhaar_credit',
+              entries: [
+                {
+                  action: isPayment ? 'udhaar_payment' : 'udhaar_credit',
+                  name: matchedCustomer.name,
+                  localName: matchedCustomer.name,
+                  quantity: 1,
+                  unit: 'entry',
+                  category: 'packaged',
+                  unitPrice: amt,
+                  explicitExpiryIso: '',
+                  customerName: matchedCustomer.name,
+                  amount: amt,
+                },
+              ],
+              replyEn: isPayment
+                ? `Drafted ₹${amt} Udhaar payment from ${matchedCustomer.name}. Review & confirm below.`
+                : `Drafted ₹${amt} Udhaar credit for ${matchedCustomer.name}. Review & confirm below.`,
+              replyHi: isPayment
+                ? `${matchedCustomer.name} से ₹${amt} जमा का कार्ड तैयार है। नीचे कन्फर्म करें।`
+                : `${matchedCustomer.name} के ₹${amt} उधार का कार्ड तैयार है। नीचे कन्फर्म करें।`,
+            },
+          };
+        }
+      }
+
+      // 4. Stock Check Query
+      if (/\b(kitna bacha|how much|stock check|left in stock)\b|कितना बचा|स्टॉक बताओ/.test(lower)) {
+        const matchedItem = items.find((it) => {
+          const first = it.name.toLowerCase().split(' ')[0];
+          return lower.includes(it.name.toLowerCase()) || (first.length >= 3 && lower.includes(first));
+        });
+        return {
+          highConfidence: true,
+          parsed: {
+            intent: 'check_stock',
+            queryTarget: matchedItem?.name || '',
+            entries: [],
+            replyEn: 'Checking live stock levels…',
+            replyHi: 'लाइव स्टॉक चेक कर रहा हूँ…',
+          },
+        };
+      }
+
       const hasExplicitDate =
         /\b(exp|expiry|expire|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\/\d{1,2})\b/i.test(
           lower
@@ -882,7 +1872,11 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       for (const clause of clauses) {
         const qtyMatch = clause.match(/\b(\d+)\b/);
-        const quantity = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
+        if (!qtyMatch) {
+          allMatchedKnown = false;
+          continue; // Never invent quantity if none stated
+        }
+        const quantity = Math.max(1, parseInt(qtyMatch[1], 10));
 
         const rawTokens = clause
           .replace(/[.,!?()]/g, ' ')
@@ -894,7 +1888,6 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const nameFragment = cleanTokens.join(' ').trim();
         const searchKey = nameFragment.toLowerCase();
 
-        // CRITICAL: Ignore bare numbers like "10" or pure filler commands like "10 add karo"
         if (!searchKey || searchKey.length < 2) {
           allMatchedKnown = false;
           continue;
@@ -928,18 +1921,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         });
 
-        if (matchedTable) {
-          entries.push({
-            action: isSale ? 'sale' : 'purchase',
-            name: matchedTable.canonicalName,
-            localName: matchedTable.localName,
-            quantity,
-            unit: matchedTable.defaultUnit,
-            category: matchedTable.category,
-            unitPrice: matchedTable.defaultPrice,
-            explicitExpiryIso: '',
-          });
-        } else if (matchedExisting) {
+        if (matchedExisting) {
           entries.push({
             action: isSale ? 'sale' : 'purchase',
             name: matchedExisting.name,
@@ -948,6 +1930,17 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
             unit: matchedExisting.unit,
             category: matchedExisting.category,
             unitPrice: matchedExisting.unitPrice,
+            explicitExpiryIso: '',
+          });
+        } else if (matchedTable) {
+          entries.push({
+            action: isSale ? 'sale' : 'purchase',
+            name: matchedTable.canonicalName,
+            localName: matchedTable.localName,
+            quantity,
+            unit: matchedTable.defaultUnit,
+            category: matchedTable.category,
+            unitPrice: matchedTable.defaultPrice,
             explicitExpiryIso: '',
           });
         } else {
@@ -962,7 +1955,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
             quantity,
             unit: 'pkts',
             category: 'packaged',
-            unitPrice: 40,
+            unitPrice: 0, // Do not fabricate unknown price — let shopkeeper edit in confirmation card
             explicitExpiryIso: '',
           });
         }
@@ -970,14 +1963,14 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (entries.length === 0) {
         return {
-          highConfidence: true,
+          highConfidence: false,
           parsed: {
             intent: 'unknown',
             entries: [],
             replyEn:
-              'Please mention both quantity and item name — e.g. "10 Maggi add karo" or "2 Amul dahi bika".',
+              'Please mention both quantity and item name — e.g. "10 Maggi add karo", "2 dahi bika", or "Kaunsa saman expire hone wala hai?".',
             replyHi:
-              'कृपया मात्रा और सामान का नाम दोनों बोलें — जैसे "10 मैगी जोड़ो" या "2 अमूल दही बिका"।',
+              'कृपया मात्रा और सामान का नाम दोनों बोलें — जैसे "10 मैगी जोड़ो", "2 दही बिका", या "कौन सा सामान एक्सपायर होने वाला है?"।',
           },
         };
       }
@@ -988,19 +1981,16 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         parsed: {
           intent: isSale ? 'sale' : 'purchase',
           entries,
-          replyEn: isSale
-            ? `Logged sale: ${itemListEn}. Today's sales log & stock updated.`
-            : `Added ${itemListEn} to stock with automatic shelf-life expiry.`,
-          replyHi: isSale
-            ? `बिक्री दर्ज हुई: ${itemListEn}। आज का हिसाब और स्टॉक अपडेट हो गया।`
-            : `${itemListEn} स्टॉक में जुड़ गया और एक्सपायरी डेट अपने आप लग गई।`,
+          replyEn: `Prepared editable confirmation card for: ${itemListEn}. Review & tap Confirm to save.`,
+          replyHi: `${itemListEn} के लिए एडिट करने योग्य कार्ड तैयार है। जांच कर कन्फर्म दबाएं।`,
         },
       };
     },
-    [items]
+    [items, customers]
   );
 
-  const processVoiceOrTextEntry = useCallback(
+  // Voice Assistant with Editable Confirmation Cards before saving!
+  const parseVoiceOrTextToPendingActions = useCallback(
     async (rawText: string, inputMode: 'voice' | 'text') => {
       const trimmed = rawText.trim();
       if (!trimmed) return { ok: false, error: 'Please speak or enter a message.' };
@@ -1008,15 +1998,13 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await appendMessage('user', trimmed, inputMode, '');
 
       try {
-        // Fast path: run local Hinglish parser immediately (<5ms)
         const localResult = parseHinglishLocally(trimmed);
         let parsed: ParsedEntryResponse = localResult.parsed;
 
-        // Only call server Gemini API when input isn't cleanly resolved locally (with snappy 3.5s timeout)
-        if (!localResult.highConfidence) {
+        if (!localResult.highConfidence && navigator.onLine) {
           try {
             const controller = new AbortController();
-            const timeoutId = window.setTimeout(() => controller.abort(), 3500);
+            const timeoutId = window.setTimeout(() => controller.abort(), 4500);
             const res = await fetch('/api/parse-entry', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1029,11 +2017,17 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   localName: it.localName,
                   quantity: it.quantity,
                   unit: it.unit,
+                  unitPrice: it.unitPrice,
+                  expiryDateIso: it.expiryDateIso,
+                })),
+                existingCustomers: customers.map((c) => ({
+                  name: c.name,
+                  udhaarBalance: c.udhaarBalance,
+                  loyaltyPoints: c.loyaltyPoints,
                 })),
               }),
             });
             window.clearTimeout(timeoutId);
-
             const contentType = res.headers.get('content-type') || '';
             if (res.ok && contentType.includes('application/json')) {
               const data = (await res.json()) as ParsedEntryResponse;
@@ -1042,65 +2036,227 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             }
           } catch {
-            // Instant fallback to local parsed result
+            // Use local fallback
           }
         }
 
-        const summaryParts: string[] = [];
+        // Handle non-mutating real-data queries immediately (no hallucination!)
+        if (parsed.intent === 'check_expiry') {
+          const urgent = expiryAlerts.filter((a) => a.tier === 'expired' || a.tier === '3d' || a.tier === '7d');
+          const msgEn =
+            urgent.length === 0
+              ? 'Great news! No items are expiring within the next 7 days.'
+              : `${urgent.length} item(s) need expiry attention: ${urgent
+                  .slice(0, 4)
+                  .map((a) => `${a.item.name} (${a.expiringQty} ${a.item.unit}, ${a.daysLeft <= 0 ? 'Expired/Today' : `${a.daysLeft}d left`})`)
+                  .join('; ')}.`;
+          const msgHi =
+            urgent.length === 0
+              ? 'बढ़िया! अगले 7 दिनों में कोई भी सामान एक्सपायर नहीं हो रहा।'
+              : `${urgent.length} आइटम जल्द एक्सपायर होंगे: ${urgent
+                  .slice(0, 4)
+                  .map((a) => `${a.item.name} (${a.expiringQty} ${a.item.unit}, ${a.daysLeft <= 0 ? 'आज/एक्सपायर' : `${a.daysLeft} दिन बाकी`})`)
+                  .join('; ')}।`;
+          await appendMessage('assistant', language === 'hi' ? msgHi : msgEn, 'action', 'Live FEFO Expiry Check');
+          return { ok: true, pendingCount: 0 };
+        }
 
-        for (const entry of parsed.entries || []) {
-          if (entry.action === 'sale') {
-            const matched = items.find(
-              (it) =>
-                it.name.toLowerCase() === entry.name.toLowerCase() ||
-                it.name.toLowerCase().includes(entry.name.toLowerCase()) ||
-                (entry.localName &&
-                  it.localName.toLowerCase().includes(entry.localName.toLowerCase()))
-            );
-            if (matched) {
-              await recordSale(matched.id, entry.quantity, inputMode === 'voice' ? 'voice' : 'manual');
-              summaryParts.push(`-${entry.quantity} ${matched.name} sold`);
-            } else {
-              summaryParts.push(`${entry.name} not found in stock`);
-            }
+        if (parsed.intent === 'check_udhaar') {
+          const target = (parsed.queryTarget || '').toLowerCase();
+          const matched = target
+            ? customers.find((c) => c.name.toLowerCase().includes(target))
+            : null;
+          if (matched) {
+            const msg =
+              language === 'hi'
+                ? `${matched.name} का बकाया उधार ₹${matched.udhaarBalance.toLocaleString('en-IN')} है (लॉयल्टी पॉइंट्स: ${matched.loyaltyPoints})।`
+                : `${matched.name} has ₹${matched.udhaarBalance.toLocaleString('en-IN')} pending Udhaar (${matched.loyaltyPoints} loyalty pts).`;
+            await appendMessage('assistant', msg, 'action', `Udhaar Balance · ${matched.name}`);
           } else {
-            const added = await addOrRestockItem({
-              name: entry.name,
-              localName: entry.localName,
-              category: normalizeCategory(entry.category),
-              quantity: entry.quantity,
-              unit: entry.unit,
-              unitPrice: entry.unitPrice,
-              explicitExpiryIso: entry.explicitExpiryIso || undefined,
-              source: inputMode === 'voice' ? 'voice' : 'manual',
-            });
-            summaryParts.push(
-              `+${entry.quantity} ${added.name} (Exp ${formatShortDate(added.expiryDateIso)})`
-            );
+            const totalDue = customers.reduce((s, c) => s + c.udhaarBalance, 0);
+            const top = [...customers]
+              .filter((c) => c.udhaarBalance > 0)
+              .sort((a, b) => b.udhaarBalance - a.udhaarBalance)
+              .slice(0, 3);
+            const msg =
+              language === 'hi'
+                ? `कुल बकाया उधार ₹${totalDue.toLocaleString('en-IN')} है। मुख्य खाते: ${top.map((c) => `${c.name} (₹${c.udhaarBalance})`).join(', ') || 'कोई बकाया नहीं'}।`
+                : `Total pending Udhaar is ₹${totalDue.toLocaleString('en-IN')}. Top balances: ${top.map((c) => `${c.name} (₹${c.udhaarBalance})`).join(', ') || 'All clear'}.`;
+            await appendMessage('assistant', msg, 'action', 'Live Udhaar Ledger Check');
           }
+          return { ok: true, pendingCount: 0 };
+        }
+
+        if (parsed.intent === 'check_stock') {
+          const target = (parsed.queryTarget || '').toLowerCase();
+          const matched = target ? items.find((i) => i.name.toLowerCase().includes(target)) : null;
+          const msg = matched
+            ? language === 'hi'
+              ? `${matched.name}: अभी ${matched.quantity} ${matched.unit} स्टॉक में हैं (MRP ₹${matched.unitPrice}, Exp ${formatShortDate(matched.expiryDateIso)})।`
+              : `${matched.name}: ${matched.quantity} ${matched.unit} in stock (MRP ₹${matched.unitPrice}, earliest expiry ${formatShortDate(matched.expiryDateIso)}).`
+            : language === 'hi'
+              ? `आपकी दुकान में कुल ${items.length} आइटम (${items.reduce((s, i) => s + i.quantity, 0)} यूनिट) सक्रिय हैं।`
+              : `Your shop currently tracks ${items.length} active SKUs (${items.reduce((s, i) => s + i.quantity, 0)} total units).`;
+          await appendMessage('assistant', msg, 'action', 'Live Stock Check');
+          return { ok: true, pendingCount: 0 };
+        }
+
+        // Convert structured entries into validated, editable confirmation cards (NEVER auto-mutating blindly)
+        const validDrafts: PendingVoiceAction[] = (parsed.entries || [])
+          .filter((e) => {
+            if (e.action === 'udhaar_credit' || e.action === 'udhaar_payment') {
+              return (e.amount ?? e.unitPrice) > 0 && Boolean(e.customerName || e.name);
+            }
+            return e.quantity > 0 && e.name.trim().length >= 2;
+          })
+          .map((e) => {
+            const matchedItem = items.find(
+              (it) =>
+                it.name.toLowerCase() === e.name.toLowerCase() ||
+                it.name.toLowerCase().includes(e.name.toLowerCase())
+            );
+            const fallbackPrice =
+              e.unitPrice > 0
+                ? e.unitPrice
+                : matchedItem
+                  ? matchedItem.unitPrice
+                  : lookupShelfLife(e.name, e.localName, normalizeCategory(e.category)).unitPrice;
+
+            return {
+              id: createSafeDocId('act'),
+              action: e.action,
+              name: matchedItem ? matchedItem.name : e.name,
+              localName: matchedItem ? matchedItem.localName : e.localName,
+              quantity: Math.max(1, Math.round(e.quantity || 1)),
+              unit: matchedItem ? matchedItem.unit : e.unit || 'pkts',
+              category: matchedItem ? matchedItem.category : normalizeCategory(e.category),
+              unitPrice: fallbackPrice,
+              explicitExpiryIso: e.explicitExpiryIso || '',
+              customerName: e.customerName || (e.action.startsWith('udhaar') ? e.name : undefined),
+              amount: e.amount || (e.action.startsWith('udhaar') ? e.unitPrice : undefined),
+              matchedItemId: matchedItem?.id,
+              confidenceNote: matchedItem
+                ? `Matched existing SKU (${matchedItem.quantity} ${matchedItem.unit} on shelf)`
+                : e.action.startsWith('udhaar')
+                  ? 'Udhaar ledger draft — verify amount & customer'
+                  : 'New item — verify price & shelf life before saving',
+            };
+          });
+
+        if (validDrafts.length > 0) {
+          setPendingVoiceActions((prev) => [...prev, ...validDrafts]);
         }
 
         const replyText =
           language === 'hi' ? parsed.replyHi || parsed.replyEn : parsed.replyEn || parsed.replyHi;
         await appendMessage(
           'assistant',
-          replyText || 'Stock updated successfully.',
+          replyText || 'Review the editable confirmation card below before saving.',
           'action',
-          summaryParts.join(' · ')
+          validDrafts.length > 0
+            ? `${validDrafts.length} draft action(s) awaiting your confirmation`
+            : 'No stock changes made'
         );
 
-        if (summaryParts.length > 0) {
-          showToast(summaryParts[0]);
-        }
-
-        return { ok: true };
+        return { ok: true, pendingCount: validDrafts.length };
       } catch (error: unknown) {
         const errMsg = error instanceof Error ? error.message : 'Network error parsing voice note.';
         await appendMessage('assistant', errMsg, 'action', 'Connection issue');
         return { ok: false, error: errMsg };
       }
     },
-    [appendMessage, virtualTodayIso, items, parseHinglishLocally, recordSale, addOrRestockItem, language, showToast]
+    [appendMessage, parseHinglishLocally, virtualTodayIso, items, customers, expiryAlerts, language]
+  );
+
+  const updatePendingVoiceAction = useCallback((id: string, patch: Partial<PendingVoiceAction>) => {
+    setPendingVoiceActions((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  }, []);
+
+  const removePendingVoiceAction = useCallback((id: string) => {
+    setPendingVoiceActions((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
+  const clearPendingVoiceActions = useCallback(() => {
+    setPendingVoiceActions([]);
+  }, []);
+
+  const commitPendingVoiceActions = useCallback(async () => {
+    if (pendingVoiceActions.length === 0) return;
+    const actionsToRun = [...pendingVoiceActions];
+    setPendingVoiceActions([]);
+    const summaryParts: string[] = [];
+
+    for (const act of actionsToRun) {
+      if (act.action === 'udhaar_credit' || act.action === 'udhaar_payment') {
+        const custName = act.customerName || act.name;
+        let cust = customers.find((c) => c.name.toLowerCase() === custName.toLowerCase());
+        if (!cust) {
+          cust = await addCustomer({ name: custName, phone: '', openingUdhaar: 0 });
+        }
+        const amt = Math.max(1, Math.round(act.amount || act.unitPrice || 1));
+        await recordUdhaarEntry({
+          customerId: cust.id,
+          type: act.action === 'udhaar_credit' ? 'credit' : 'payment',
+          amount: amt,
+          note: 'Confirmed via AI Voice Assistant',
+        });
+        summaryParts.push(
+          `${act.action === 'udhaar_credit' ? '+' : '-'}₹${amt} Udhaar (${cust.name})`
+        );
+      } else if (act.action === 'sale') {
+        const matched =
+          items.find((it) => it.id === act.matchedItemId) ||
+          items.find((it) => it.name.toLowerCase() === act.name.toLowerCase());
+        if (matched) {
+          await recordSale(matched.id, act.quantity, 'voice');
+          summaryParts.push(`-${act.quantity} ${matched.name} sold`);
+        } else {
+          summaryParts.push(`${act.name} not found in stock`);
+        }
+      } else {
+        const added = await addOrRestockItem({
+          name: act.name,
+          localName: act.localName,
+          category: act.category,
+          quantity: act.quantity,
+          unit: act.unit,
+          unitPrice: act.unitPrice,
+          explicitExpiryIso: act.explicitExpiryIso || undefined,
+          source: 'voice',
+        });
+        summaryParts.push(`+${act.quantity} ${added.name} (Exp ${formatShortDate(added.expiryDateIso)})`);
+      }
+    }
+
+    await appendMessage(
+      'assistant',
+      language === 'hi'
+        ? `कन्फर्म होकर सेव हो गया: ${summaryParts.join(', ')}।`
+        : `Confirmed & saved: ${summaryParts.join(', ')}.`,
+      'action',
+      summaryParts.join(' · ')
+    );
+    showToast(summaryParts[0] || 'Saved confirmed actions.');
+  }, [
+    pendingVoiceActions,
+    customers,
+    items,
+    addCustomer,
+    recordUdhaarEntry,
+    recordSale,
+    addOrRestockItem,
+    appendMessage,
+    language,
+    showToast,
+  ]);
+
+  // Backward-compatible wrapper
+  const processVoiceOrTextEntry = useCallback(
+    async (rawText: string, inputMode: 'voice' | 'text') => {
+      const res = await parseVoiceOrTextToPendingActions(rawText, inputMode);
+      return { ok: res.ok, error: res.error };
+    },
+    [parseVoiceOrTextToPendingActions]
   );
 
   const processSupplierBillImage = useCallback(
@@ -1109,29 +2265,26 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         let parsed: ParsedBillResponse | null = null;
-        try {
-          const res = await fetch('/api/parse-bill', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              imageBase64,
-              mimeType,
-              todayIso: virtualTodayIso,
-            }),
-          });
-
-          const contentType = res.headers.get('content-type') || '';
-          if (contentType.includes('application/json')) {
-            const data = await res.json();
-            if (!res.ok) {
-              const errMsg = data?.error || 'Could not read the bill photo.';
-              await appendMessage('assistant', errMsg, 'action', 'Scan error');
-              return { ok: false, error: errMsg };
+        if (navigator.onLine) {
+          try {
+            const res = await fetch('/api/parse-bill', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ imageBase64, mimeType, todayIso: virtualTodayIso }),
+            });
+            const contentType = res.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              const data = await res.json();
+              if (!res.ok) {
+                const errMsg = data?.error || 'Could not read the bill photo.';
+                await appendMessage('assistant', errMsg, 'action', 'Scan error');
+                return { ok: false, error: errMsg };
+              }
+              parsed = data as ParsedBillResponse;
             }
-            parsed = data as ParsedBillResponse;
+          } catch {
+            parsed = null;
           }
-        } catch {
-          parsed = null;
         }
 
         let parsedBill: ParsedBillResponse;
@@ -1141,96 +2294,135 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           parsedBill = {
             supplierName: 'Shree Balaji Wholesale Mart',
             entries: [
-              {
-                name: 'Amul Salted Butter',
-                localName: 'मक्खन / makkhan',
-                quantity: 20,
-                unit: 'pcs',
-                category: 'dairy',
-                unitPrice: 58,
-                explicitExpiryIso: '',
-              },
-              {
-                name: 'Harvest Gold Bread',
-                localName: 'ब्रेड / bread',
-                quantity: 25,
-                unit: 'loaves',
-                category: 'bakery',
-                unitPrice: 44,
-                explicitExpiryIso: '',
-              },
-              {
-                name: 'Maggi 2-Minute Noodles',
-                localName: 'मैगी / maggi',
-                quantity: 40,
-                unit: 'pkts',
-                category: 'packaged',
-                unitPrice: 14,
-                explicitExpiryIso: '',
-              },
-              {
-                name: 'Amul Masti Dahi',
-                localName: 'दही / dahi',
-                quantity: 30,
-                unit: 'cups',
-                category: 'dairy',
-                unitPrice: 34,
-                explicitExpiryIso: '',
-              },
+              { name: 'Amul Salted Butter', localName: 'मक्खन / makkhan', quantity: 20, unit: 'pcs', category: 'dairy', unitPrice: 58, explicitExpiryIso: '' },
+              { name: 'Harvest Gold Bread', localName: 'ब्रेड / bread', quantity: 25, unit: 'loaves', category: 'bakery', unitPrice: 44, explicitExpiryIso: '' },
+              { name: 'Maggi 2-Minute Noodles', localName: 'मैगी / maggi', quantity: 40, unit: 'pkts', category: 'packaged', unitPrice: 14, explicitExpiryIso: '' },
+              { name: 'Amul Masti Dahi', localName: 'दही / dahi', quantity: 30, unit: 'cups', category: 'dairy', unitPrice: 34, explicitExpiryIso: '' },
             ],
-            summaryEn: 'Added 4 items totaling ₹3,840 wholesale cost with auto shelf-life expiry dates.',
-            summaryHi: 'बिल से 4 आइटम ऑटो एक्सपायरी डेट के साथ स्टॉक में जुड़ गए हैं।',
+            summaryEn: 'Extracted 4 items totaling ₹3,840 from Shree Balaji bill. Confirm below to restock.',
+            summaryHi: 'श्री बालाजी बिल से 4 आइटम निकाले गए हैं। नीचे कन्फर्म करके स्टॉक में जोड़ें।',
           };
         } else {
           const msg =
             language === 'hi'
-              ? 'कस्टम बिल OCR के लिए बैकएंड सर्वर चाहिए। अभी सैंपल बिल या हिंदी वॉइस एंट्री का उपयोग करें।'
-              : 'Custom photo OCR requires the live Node server. Try the sample wholesale bill or Hindi voice entry here.';
-          await appendMessage('assistant', msg, 'action', 'Static mode');
+              ? 'कस्टम बिल OCR के लिए ऑनलाइन सर्वर चाहिए। अभी सैंपल बिल या वॉइस एंट्री आज़माएं।'
+              : 'Custom photo OCR requires online server access. Try the sample wholesale bill or voice entry.';
+          await appendMessage('assistant', msg, 'action', 'Offline/Static mode');
           return { ok: false, error: msg };
         }
 
-        const summaryParts: string[] = [];
-
-        for (const entry of parsedBill.entries || []) {
-          const added = await addOrRestockItem({
-            name: entry.name,
-            localName: entry.localName,
-            category: normalizeCategory(entry.category),
-            quantity: entry.quantity,
-            unit: entry.unit,
-            unitPrice: entry.unitPrice,
-            explicitExpiryIso: entry.explicitExpiryIso || undefined,
-            source: 'bill_ocr',
-          });
-          summaryParts.push(`+${entry.quantity} ${added.name}`);
-        }
+        // Convert bill items into editable confirmation cards so user verifies before saving
+        const drafts: PendingVoiceAction[] = (parsedBill.entries || []).map((e) => ({
+          id: createSafeDocId('bill'),
+          action: 'purchase',
+          name: e.name,
+          localName: e.localName,
+          quantity: Math.max(1, Math.round(e.quantity || 1)),
+          unit: e.unit || 'pkts',
+          category: normalizeCategory(e.category),
+          unitPrice: e.unitPrice || lookupShelfLife(e.name, e.localName).unitPrice,
+          explicitExpiryIso: e.explicitExpiryIso || '',
+          confidenceNote: `Bill OCR · ${parsedBill.supplierName || 'Wholesale Supplier'}`,
+        }));
+        setPendingVoiceActions((prev) => [...prev, ...drafts]);
 
         const replyText =
-          language === 'hi'
-            ? parsedBill.summaryHi || parsedBill.summaryEn
-            : parsedBill.summaryEn || parsedBill.summaryHi;
-
+          language === 'hi' ? parsedBill.summaryHi || parsedBill.summaryEn : parsedBill.summaryEn || parsedBill.summaryHi;
         await appendMessage(
           'assistant',
           `${parsedBill.supplierName ? `${parsedBill.supplierName}: ` : ''}${replyText}`,
           'action',
-          summaryParts.join(' · ')
+          `${drafts.length} bill line-item(s) ready to confirm`
         );
 
-        showToast(
-          language === 'hi'
-            ? `बिल से ${parsedBill.entries?.length ?? 0} आइटम स्टॉक में जुड़ गए!`
-            : `Added ${parsedBill.entries?.length ?? 0} items from supplier bill.`
-        );
-        return { ok: true, itemCount: parsedBill.entries?.length ?? 0 };
+        return { ok: true, itemCount: drafts.length };
       } catch (error: unknown) {
         const errMsg = error instanceof Error ? error.message : 'Failed to scan supplier bill.';
         await appendMessage('assistant', errMsg, 'action', 'Scan failed');
         return { ok: false, error: errMsg };
       }
     },
-    [appendMessage, virtualTodayIso, addOrRestockItem, language, showToast]
+    [appendMessage, virtualTodayIso, language]
+  );
+
+  // AI Business Advisor (Server Gemini + Deterministic Grounded Fallback)
+  const askBusinessAdvisor = useCallback(
+    async (question: string): Promise<BusinessAdvisorResponse> => {
+      const snapshot = {
+        date: virtualTodayIso,
+        revenueInr: businessSummary.totalRevenue,
+        expensesInr: businessSummary.totalExpenses,
+        grossProfitInr: businessSummary.grossProfit,
+        profitMarginPct: businessSummary.profitMarginPct,
+        inventoryValueAtMrpInr: businessSummary.inventoryValueAtMrp,
+        totalUdhaarReceivableInr: businessSummary.totalUdhaarReceivable,
+        activeSkuCount: items.length,
+        bestSellers: businessSummary.bestSellers.map((b) => ({
+          name: b.item.name,
+          soldUnits: b.soldUnits,
+          revenueInr: b.revenue,
+          stockLeft: b.item.quantity,
+        })),
+        slowMovers: businessSummary.slowMovers.map((s) => ({
+          name: s.item.name,
+          daysOfCover: s.daysOfCover,
+          tiedCapitalInr: s.tiedCapital,
+        })),
+        expiringWithin7Days: expiryAlerts
+          .filter((a) => a.daysLeft <= 7)
+          .map((a) => ({
+            name: a.item.name,
+            qty: a.expiringQty,
+            daysLeft: a.daysLeft,
+            atRiskInr: a.atRiskValue,
+          })),
+        criticalRestocks: forecasts
+          .filter((f) => f.priority !== 'healthy')
+          .slice(0, 5)
+          .map((f) => ({
+            name: f.item.name,
+            daysUntilStockOut: f.daysUntilStockOut,
+            recommendedReorderQty: f.recommendedReorderQty,
+            unitCost: effectiveCostPrice(f.item),
+          })),
+        topUdhaarCustomers: customers
+          .filter((c) => c.udhaarBalance > 0)
+          .sort((a, b) => b.udhaarBalance - a.udhaarBalance)
+          .slice(0, 5)
+          .map((c) => ({ name: c.name, udhaarInr: c.udhaarBalance, loyaltyPoints: c.loyaltyPoints })),
+      };
+
+      if (navigator.onLine) {
+        try {
+          const res = await fetch('/api/ai-advisor', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question, shopSnapshot: snapshot }),
+          });
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('application/json')) {
+            const data = (await res.json()) as BusinessAdvisorResponse;
+            if (data && (data.answerEn || data.answerHi)) return data;
+          }
+        } catch {
+          // Fall back cleanly to deterministic grounded summary below
+        }
+      }
+
+      const star = businessSummary.bestSellers[0];
+      const urgentExp = expiryAlerts.filter((a) => a.daysLeft <= 3);
+      return {
+        answerEn: `Based on your live shop ledger, recorded revenue is ₹${businessSummary.totalRevenue.toLocaleString('en-IN')} with an estimated gross profit of ₹${businessSummary.grossProfit.toLocaleString('en-IN')} (${businessSummary.profitMarginPct}% margin). ${star ? `Your top seller is ${star.item.name} (₹${star.revenue.toLocaleString('en-IN')}).` : ''} You have ₹${businessSummary.totalUdhaarReceivable.toLocaleString('en-IN')} in pending Udhaar and ${urgentExp.length} item(s) expiring within 3 days.`,
+        answerHi: `आपके लाइव दुकान खाते के अनुसार कुल बिक्री ₹${businessSummary.totalRevenue.toLocaleString('en-IN')} और अनुमानित मुनाफा ₹${businessSummary.grossProfit.toLocaleString('en-IN')} (${businessSummary.profitMarginPct}% मार्जिन) है। ${star ? `सबसे ज़्यादा ${star.item.name} (₹${star.revenue.toLocaleString('en-IN')}) बिका है।` : ''} ₹${businessSummary.totalUdhaarReceivable.toLocaleString('en-IN')} उधार बाकी है और ${urgentExp.length} आइटम 3 दिन में एक्सपायर हो रहे हैं।`,
+        highlights: [
+          `Revenue: ₹${businessSummary.totalRevenue.toLocaleString('en-IN')} · Margin: ${businessSummary.profitMarginPct}%`,
+          `Inventory MRP Value: ₹${businessSummary.inventoryValueAtMrp.toLocaleString('en-IN')}`,
+          `Pending Udhaar: ₹${businessSummary.totalUdhaarReceivable.toLocaleString('en-IN')}`,
+        ],
+        actionTips: businessSummary.recommendations.slice(0, 3).map((r) => (language === 'hi' ? r.titleHi : r.titleEn)),
+      };
+    },
+    [virtualTodayIso, businessSummary, items.length, expiryAlerts, forecasts, customers, language]
   );
 
   const value: ShopContextValue = {
@@ -1239,6 +2431,9 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     profile,
     isDemoMode,
     isLoadingData,
+    isOnline,
+    offlineQueue,
+    syncOfflineQueue,
     language,
     setLanguage,
     theme,
@@ -1253,7 +2448,23 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     items,
     transactions,
     messages,
+    customers,
+    udhaarEntries,
+    suppliers,
+    purchaseOrders,
+    invoices,
+    auditLogs,
     dailyActions,
+    expiryAlerts,
+    forecasts,
+    businessSummary,
+    anomalies,
+    pendingVoiceActions,
+    updatePendingVoiceAction,
+    removePendingVoiceAction,
+    clearPendingVoiceActions,
+    commitPendingVoiceActions,
+    parseVoiceOrTextToPendingActions,
     authError,
     clearAuthError: () => setAuthError(null),
     toastMessage,
@@ -1268,6 +2479,14 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     deleteInventoryItem,
     processVoiceOrTextEntry,
     processSupplierBillImage,
+    createPOSInvoice,
+    addCustomer,
+    recordUdhaarEntry,
+    redeemLoyaltyPoints,
+    addSupplier,
+    createPurchaseOrder,
+    receivePurchaseOrder,
+    askBusinessAdvisor,
   };
 
   return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;

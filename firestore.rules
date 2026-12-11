@@ -72,7 +72,7 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // Validation Blueprint: InventoryItem
+    // Validation Blueprint: InventoryItem (Backward-compatible optional fields)
     function isValidInventoryItem(data, userId) {
       return data.keys().hasAll([
           'ownerId',
@@ -105,6 +105,11 @@ service cloud.firestore {
           'expiryDateIso',
           'discountPercent',
           'status',
+          'barcode',
+          'costPrice',
+          'gstRate',
+          'supplierId',
+          'batches',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -145,6 +150,11 @@ service cloud.firestore {
         data.discountPercent <= 70 &&
         data.status is string &&
         data.status in ['active', 'archived'] &&
+        (!('barcode' in data) || (data.barcode is string && data.barcode.size() <= 40)) &&
+        (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 1000000)) &&
+        (!('gstRate' in data) || (data.gstRate is number && data.gstRate >= 0 && data.gstRate <= 28)) &&
+        (!('supplierId' in data) || (data.supplierId is string && data.supplierId.size() <= 128)) &&
+        (!('batches' in data) || (data.batches is list && data.batches.size() <= 20)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -194,7 +204,7 @@ service cloud.firestore {
         data.totalAmount >= 0 &&
         data.totalAmount <= 100000000 &&
         data.source is string &&
-        data.source in ['voice', 'bill_ocr', 'manual', 'quick_action'] &&
+        data.source in ['voice', 'bill_ocr', 'manual', 'quick_action', 'pos_billing', 'offline_sync'] &&
         data.createdAt is timestamp;
     }
 
@@ -229,6 +239,334 @@ service cloud.firestore {
         data.inputMode in ['voice', 'text', 'bill_photo', 'action'] &&
         data.summaryNote is string &&
         data.summaryNote.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: CustomerRecord
+    function isValidCustomerRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'phone',
+          'udhaarBalance',
+          'loyaltyPoints',
+          'totalSpent',
+          'visitCount',
+          'lastActivityIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'phone',
+          'udhaarBalance',
+          'loyaltyPoints',
+          'totalSpent',
+          'visitCount',
+          'lastActivityIso',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 80 &&
+        data.phone is string &&
+        data.phone.size() <= 20 &&
+        data.udhaarBalance is number &&
+        data.udhaarBalance >= 0 &&
+        data.udhaarBalance <= 10000000 &&
+        data.loyaltyPoints is number &&
+        data.loyaltyPoints >= 0 &&
+        data.loyaltyPoints <= 1000000 &&
+        data.totalSpent is number &&
+        data.totalSpent >= 0 &&
+        data.totalSpent <= 100000000 &&
+        data.visitCount is number &&
+        data.visitCount >= 0 &&
+        data.visitCount <= 100000 &&
+        data.lastActivityIso is string &&
+        data.lastActivityIso.size() >= 10 &&
+        data.lastActivityIso.size() <= 32 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UdhaarEntry
+    function isValidUdhaarEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'customerId',
+          'customerName',
+          'type',
+          'amount',
+          'note',
+          'dateIso',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'customerId',
+          'customerName',
+          'type',
+          'amount',
+          'note',
+          'invoiceId',
+          'dateIso',
+          'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.customerId is string &&
+        isValidId(data.customerId) &&
+        data.customerName is string &&
+        data.customerName.size() >= 1 &&
+        data.customerName.size() <= 80 &&
+        data.type is string &&
+        data.type in ['credit', 'payment'] &&
+        data.amount is number &&
+        data.amount > 0 &&
+        data.amount <= 10000000 &&
+        data.note is string &&
+        data.note.size() <= 240 &&
+        (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 128)) &&
+        data.dateIso is string &&
+        data.dateIso.size() >= 10 &&
+        data.dateIso.size() <= 32 &&
+        data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: SupplierRecord
+    function isValidSupplierRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'phone',
+          'city',
+          'categories',
+          'leadTimeDays',
+          'rating',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'phone',
+          'city',
+          'categories',
+          'leadTimeDays',
+          'rating',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 80 &&
+        data.phone is string &&
+        data.phone.size() <= 20 &&
+        data.city is string &&
+        data.city.size() <= 60 &&
+        data.categories is list &&
+        data.categories.size() <= 6 &&
+        data.leadTimeDays is number &&
+        data.leadTimeDays >= 0 &&
+        data.leadTimeDays <= 90 &&
+        data.rating is number &&
+        data.rating >= 0 &&
+        data.rating <= 5 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PurchaseOrder
+    function isValidPurchaseOrder(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'supplierId',
+          'supplierName',
+          'status',
+          'items',
+          'totalCost',
+          'orderDateIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'supplierId',
+          'supplierName',
+          'status',
+          'items',
+          'totalCost',
+          'orderDateIso',
+          'receivedDateIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.supplierId is string &&
+        isValidId(data.supplierId) &&
+        data.supplierName is string &&
+        data.supplierName.size() >= 1 &&
+        data.supplierName.size() <= 80 &&
+        data.status is string &&
+        data.status in ['draft', 'ordered', 'received'] &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 50 &&
+        data.totalCost is number &&
+        data.totalCost >= 0 &&
+        data.totalCost <= 100000000 &&
+        data.orderDateIso is string &&
+        data.orderDateIso.size() >= 10 &&
+        data.orderDateIso.size() <= 32 &&
+        (!('receivedDateIso' in data) || (data.receivedDateIso is string && data.receivedDateIso.size() <= 32)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: POSInvoice
+    function isValidPOSInvoice(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'invoiceNumber',
+          'customerName',
+          'paymentMode',
+          'items',
+          'subtotal',
+          'cgst',
+          'sgst',
+          'loyaltyDiscount',
+          'grandTotal',
+          'dateIso',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'invoiceNumber',
+          'customerId',
+          'customerName',
+          'customerPhone',
+          'paymentMode',
+          'items',
+          'subtotal',
+          'cgst',
+          'sgst',
+          'loyaltyDiscount',
+          'grandTotal',
+          'dateIso',
+          'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.invoiceNumber is string &&
+        data.invoiceNumber.size() >= 1 &&
+        data.invoiceNumber.size() <= 40 &&
+        (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 128)) &&
+        data.customerName is string &&
+        data.customerName.size() >= 1 &&
+        data.customerName.size() <= 80 &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 20)) &&
+        data.paymentMode is string &&
+        data.paymentMode in ['cash', 'upi', 'udhaar'] &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 50 &&
+        data.subtotal is number &&
+        data.subtotal >= 0 &&
+        data.subtotal <= 100000000 &&
+        data.cgst is number &&
+        data.cgst >= 0 &&
+        data.cgst <= 50000000 &&
+        data.sgst is number &&
+        data.sgst >= 0 &&
+        data.sgst <= 50000000 &&
+        data.loyaltyDiscount is number &&
+        data.loyaltyDiscount >= 0 &&
+        data.loyaltyDiscount <= 10000000 &&
+        data.grandTotal is number &&
+        data.grandTotal >= 0 &&
+        data.grandTotal <= 100000000 &&
+        data.dateIso is string &&
+        data.dateIso.size() >= 10 &&
+        data.dateIso.size() <= 32 &&
+        data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AuditLogEntry
+    function isValidAuditLogEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'itemName',
+          'eventType',
+          'deltaQty',
+          'previousQty',
+          'newQty',
+          'severity',
+          'reason',
+          'dateIso',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'itemId',
+          'itemName',
+          'eventType',
+          'deltaQty',
+          'previousQty',
+          'newQty',
+          'severity',
+          'reason',
+          'dateIso',
+          'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        (!('itemId' in data) || (data.itemId is string && data.itemId.size() <= 128)) &&
+        data.itemName is string &&
+        data.itemName.size() >= 1 &&
+        data.itemName.size() <= 80 &&
+        data.eventType is string &&
+        data.eventType in ['stock_add', 'stock_sale', 'stock_delete', 'discount_change', 'po_receive', 'anomaly_flag', 'udhaar_update'] &&
+        data.deltaQty is number &&
+        data.deltaQty >= -100000 &&
+        data.deltaQty <= 100000 &&
+        data.previousQty is number &&
+        data.previousQty >= 0 &&
+        data.previousQty <= 100000 &&
+        data.newQty is number &&
+        data.newQty >= 0 &&
+        data.newQty <= 100000 &&
+        data.severity is string &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        data.reason is string &&
+        data.reason.size() >= 1 &&
+        data.reason.size() <= 240 &&
+        data.dateIso is string &&
+        data.dateIso.size() >= 10 &&
+        data.dateIso.size() <= 32 &&
         data.createdAt is timestamp;
     }
 
@@ -286,8 +624,10 @@ service cloud.firestore {
           parentShopExists(userId) &&
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'batches', 'expiryDateIso', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['discountPercent', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'expiryDateIso', 'addedAtIso', 'discountPercent', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'expiryDateIso', 'addedAtIso', 'discountPercent', 'batches', 'costPrice', 'barcode', 'gstRate', 'supplierId', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           );
         allow delete: if isVerifiedUser() &&
@@ -334,6 +674,168 @@ service cloud.firestore {
           isValidId(msgId) &&
           isOwner(userId) &&
           isValidAssistantMessage(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          parentShopExists(userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/customers/{customerId}
+      match /customers/{customerId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(customerId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(customerId) &&
+          isOwner(userId) &&
+          isValidCustomerRecord(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId);
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(customerId) &&
+          isOwner(userId) &&
+          isValidCustomerRecord(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['udhaarBalance', 'lastActivityIso', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['loyaltyPoints', 'lastActivityIso', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['udhaarBalance', 'loyaltyPoints', 'totalSpent', 'visitCount', 'lastActivityIso', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'notes', 'updatedAt'])
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/udhaarEntries/{entryId} (Append-Only)
+      match /udhaarEntries/{entryId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(entryId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(entryId) &&
+          isOwner(userId) &&
+          isValidUdhaarEntry(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          parentShopExists(userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/suppliers/{supplierId}
+      match /suppliers/{supplierId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(supplierId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(supplierId) &&
+          isOwner(userId) &&
+          isValidSupplierRecord(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId);
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(supplierId) &&
+          isOwner(userId) &&
+          isValidSupplierRecord(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'city', 'categories', 'leadTimeDays', 'rating', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/purchaseOrders/{poId}
+      match /purchaseOrders/{poId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(poId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(poId) &&
+          isOwner(userId) &&
+          isValidPurchaseOrder(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId);
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(poId) &&
+          isOwner(userId) &&
+          isValidPurchaseOrder(incoming(), userId) &&
+          existing().status != 'received' &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedDateIso', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/invoices/{invoiceId} (Append-Only)
+      match /invoices/{invoiceId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          isOwner(userId) &&
+          isValidPOSInvoice(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          parentShopExists(userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/auditLogs/{logId} (Append-Only)
+      match /auditLogs/{logId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          isOwner(userId) &&
+          isValidAuditLogEntry(incoming(), userId) &&
           incoming().createdAt == request.time &&
           parentShopExists(userId);
         allow update: if false;

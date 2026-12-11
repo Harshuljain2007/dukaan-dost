@@ -29,7 +29,8 @@ const entryResponseSchema = {
   properties: {
     intent: {
       type: Type.STRING,
-      description: 'One of: purchase, sale, check, unknown',
+      description:
+        'One of: purchase, sale, udhaar_credit, udhaar_payment, check_expiry, check_udhaar, check_stock, check, unknown',
     },
     replyEn: {
       type: Type.STRING,
@@ -39,6 +40,10 @@ const entryResponseSchema = {
       type: Type.STRING,
       description: 'Short, warm, action-oriented reply in natural Hinglish or Hindi (max 2 sentences).',
     },
+    queryTarget: {
+      type: Type.STRING,
+      description: 'Optional customer or item name if intent is check_udhaar or check_stock.',
+    },
     entries: {
       type: Type.ARRAY,
       items: {
@@ -46,19 +51,20 @@ const entryResponseSchema = {
         properties: {
           action: {
             type: Type.STRING,
-            description: 'One of: purchase, sale',
+            description: 'One of: purchase, sale, udhaar_credit, udhaar_payment',
           },
           name: {
             type: Type.STRING,
-            description: 'Clean product name in English/common Indian retail format, e.g., "Amul Masti Dahi", "Parle-G Biscuit", "Harvest Bread", "Maggi Noodles".',
+            description:
+              'Clean product name in English/common Indian retail format (e.g., "Amul Masti Dahi", "Maggi 2-Minute Noodles"), or customer name for Udhaar entries.',
           },
           localName: {
             type: Type.STRING,
-            description: 'Common Hindi or local word, e.g., "dahi", "bread", "doodh", "paneer", "makkhan".',
+            description: 'Common Hindi or local word, e.g., "dahi", "bread", "doodh", "paneer".',
           },
           quantity: {
             type: Type.NUMBER,
-            description: 'Positive numeric quantity mentioned.',
+            description: 'Strictly the numeric quantity stated by the user (0 if not stated — NEVER invent quantities).',
           },
           unit: {
             type: Type.STRING,
@@ -70,18 +76,39 @@ const entryResponseSchema = {
           },
           unitPrice: {
             type: Type.NUMBER,
-            description: 'Optional MRP in INR if mentioned or standard Indian retail MRP estimate.',
+            description:
+              'Numeric MRP in INR ONLY if explicitly stated by user or present in existingItems context; otherwise 0 (NEVER fabricate prices).',
           },
           explicitExpiryIso: {
             type: Type.STRING,
-            description: 'Optional YYYY-MM-DD expiry date ONLY if the shopkeeper explicitly stated a date; otherwise empty string "".',
+            description:
+              'Optional YYYY-MM-DD expiry date ONLY if the shopkeeper explicitly stated a date; otherwise "".',
+          },
+          customerName: {
+            type: Type.STRING,
+            description: 'Customer name if action is udhaar_credit or udhaar_payment, else "".',
+          },
+          amount: {
+            type: Type.NUMBER,
+            description: 'INR amount for udhaar_credit or udhaar_payment if stated, else 0.',
           },
         },
-        required: ['action', 'name', 'localName', 'quantity', 'unit', 'category', 'unitPrice', 'explicitExpiryIso'],
+        required: [
+          'action',
+          'name',
+          'localName',
+          'quantity',
+          'unit',
+          'category',
+          'unitPrice',
+          'explicitExpiryIso',
+          'customerName',
+          'amount',
+        ],
       },
     },
   },
-  required: ['intent', 'replyEn', 'replyHi', 'entries'],
+  required: ['intent', 'replyEn', 'replyHi', 'queryTarget', 'entries'],
 };
 
 const billResponseSchema = {
@@ -119,6 +146,31 @@ const billResponseSchema = {
   required: ['supplierName', 'summaryEn', 'summaryHi', 'entries'],
 };
 
+const advisorResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    answerEn: {
+      type: Type.STRING,
+      description: 'Clear, grounded English business answer citing ONLY numbers present in the shop snapshot (max 4 sentences).',
+    },
+    answerHi: {
+      type: Type.STRING,
+      description: 'Clear, friendly Hindi/Hinglish business answer citing ONLY numbers present in the shop snapshot (max 4 sentences).',
+    },
+    highlights: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '2 to 4 concise factual metrics pulled directly from the snapshot (in INR ₹).',
+    },
+    actionTips: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '2 to 3 concrete, actionable next steps for the shopkeeper today.',
+    },
+  },
+  required: ['answerEn', 'answerHi', 'highlights', 'actionTips'],
+};
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
@@ -129,7 +181,7 @@ async function startServer() {
 
   app.post('/api/parse-entry', async (req, res) => {
     try {
-      const { text, existingItems, todayIso } = req.body ?? {};
+      const { text, existingItems, existingCustomers, todayIso } = req.body ?? {};
       if (typeof text !== 'string' || text.trim().length === 0 || text.length > 600) {
         return res.status(400).json({ error: 'Please provide a valid voice or text note (1 to 600 characters).' });
       }
@@ -144,8 +196,17 @@ async function startServer() {
       const itemListContext = Array.isArray(existingItems)
         ? existingItems
             .slice(0, 40)
-            .map((it: { name?: string; localName?: string; quantity?: number; unit?: string }) =>
-              `${String(it.name ?? '').slice(0, 50)} (${String(it.localName ?? '').slice(0, 30)}, qty: ${Number(it.quantity ?? 0)} ${String(it.unit ?? '')})`
+            .map((it: { name?: string; localName?: string; quantity?: number; unit?: string; unitPrice?: number; expiryDateIso?: string }) =>
+              `${String(it.name ?? '').slice(0, 50)} (alias: ${String(it.localName ?? '').slice(0, 30)}, qty: ${Number(it.quantity ?? 0)} ${String(it.unit ?? '')}, MRP: ₹${Number(it.unitPrice ?? 0)}, exp: ${String(it.expiryDateIso ?? '').slice(0, 10)})`
+            )
+            .join('; ')
+        : '';
+
+      const customerListContext = Array.isArray(existingCustomers)
+        ? existingCustomers
+            .slice(0, 30)
+            .map((c: { name?: string; udhaarBalance?: number; loyaltyPoints?: number }) =>
+              `${String(c.name ?? '').slice(0, 50)} (Udhaar: ₹${Number(c.udhaarBalance ?? 0)}, Points: ${Number(c.loyaltyPoints ?? 0)})`
             )
             .join('; ')
         : '';
@@ -157,14 +218,18 @@ async function startServer() {
       const prompt = [
         `Today's date is ${safeToday}.`,
         itemListContext ? `Current shop inventory: ${itemListContext}` : 'Current shop inventory is empty.',
+        customerListContext ? `Current customers & Udhaar: ${customerListContext}` : 'No customers registered yet.',
         `Shopkeeper message (Hindi, Hinglish, or English): "${text.trim()}"`,
-        'Rules:',
-        '1. Extract ONLY clean canonical product names (e.g. "10 packet maggie add karo" -> name: "Maggi 2-Minute Noodles", quantity: 10, unit: "pkts"). NEVER include command words like "add karo", "daal do", "packet", "stock me" inside the product name.',
-        '2. If the user only said a bare number (e.g. "10") with no product name, return entries: [] and politely ask which item.',
-        '3. "aaye/aaya/add karo/bought/restock" => action: "purchase". "bika/becha/sold/nikalo" => action: "sale".',
-        '4. All prices must be realistic Indian Rupee (INR ₹) MRPs. Keep replies crisp and friendly.',
-        'If an item matches an existing shop inventory item, reuse its exact name so quantities update cleanly.',
-        'If the user explicitly states an expiry date (e.g., "expiry 20 January" or "15 March"), convert it to YYYY-MM-DD relative to today. Otherwise set explicitExpiryIso to "".',
+        'STRICT RULES:',
+        '1. Extract ONLY clean canonical product names (e.g. "10 packet maggie add karo" -> name: "Maggi 2-Minute Noodles", quantity: 10, unit: "pkts"). NEVER include command words like "add karo", "daal do", "packet", "stock me" inside product name.',
+        '2. NEVER invent stock quantities, prices, or transactions that the user did not state. If price was not mentioned and not in existingItems, return unitPrice: 0. If no quantity was mentioned for a stock action, return entries: [] and ask for clarification.',
+        '3. "aaye/aaya/add karo/bought/restock" => intent & action: "purchase". "bika/becha/sold/nikalo" => intent & action: "sale".',
+        '4. "udhaar likh do / khata me daal do / credit" => intent & action: "udhaar_credit" (fill customerName and amount). "udhaar chukaya / jama kiya / paid back" => intent & action: "udhaar_payment".',
+        '5. If asking about expiring items ("expire", "expiry", "kharab hone wala") => intent: "check_expiry", entries: [].',
+        '6. If asking about customer balance ("udhaar kitna", "baaki kitna", "balance") => intent: "check_udhaar", queryTarget: customer name, entries: [].',
+        '7. If asking how much stock is left ("kitna bacha", "stock check") => intent: "check_stock", queryTarget: item name, entries: [].',
+        '8. Reuse exact names from existingItems or existingCustomers whenever a match exists.',
+        '9. Only set explicitExpiryIso if the user explicitly gave a date, otherwise "".',
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -172,7 +237,7 @@ async function startServer() {
         contents: prompt,
         config: {
           systemInstruction:
-            'You are Dukaan Dost, an inventory and expiry assistant for Indian kirana, dairy, bakery, and medical stores. Parse Hindi, Hinglish, and English voice transcriptions accurately into structured JSON.',
+            'You are Dukaan Dost, a strict, non-hallucinating retail assistant for Indian kirana, dairy, bakery, and medical stores. Parse Hindi, Hinglish, and English voice commands into accurate structured JSON without ever inventing quantities or prices.',
           responseMimeType: 'application/json',
           responseSchema: entryResponseSchema,
           thinkingConfig: {
@@ -223,13 +288,13 @@ async function startServer() {
               },
             },
             {
-              text: `Today is ${safeToday}. Read this Indian wholesale/supplier grocery delivery bill or invoice photo. Extract every purchased item with its clean retail name, common Hindi/local alias, numeric quantity, unit (pkts, loaves, pcs, cups, bottles, boxes, kg), category (dairy, bakery, packaged, staples, beverages, medical), and unitPrice in Indian Rupees (₹ / INR; if missing estimate realistic Indian kirana MRP in ₹). Leave explicitExpiryIso as "" unless printed on the bill.`,
+              text: `Today is ${safeToday}. Read this Indian wholesale/supplier grocery delivery bill or invoice photo. Extract every purchased item printed on the bill with its clean retail name, common Hindi/local alias, numeric quantity, unit (pkts, loaves, pcs, cups, bottles, boxes, kg), category (dairy, bakery, packaged, staples, beverages, medical), and printed unitPrice in Indian Rupees (₹ / INR; if not printed return 0 — do not fabricate). Leave explicitExpiryIso as "" unless printed on the bill.`,
             },
           ],
         },
         config: {
           systemInstruction:
-            'You are Dukaan Dost OCR engine for Indian neighborhood retail shops. Extract line items accurately from wholesale invoices and delivery slips into strict JSON.',
+            'You are Dukaan Dost OCR engine for Indian neighborhood retail shops. Extract line items accurately from wholesale invoices and delivery slips into strict JSON without inventing entries.',
           responseMimeType: 'application/json',
           responseSchema: billResponseSchema,
           thinkingConfig: {
@@ -244,6 +309,62 @@ async function startServer() {
     } catch (error: unknown) {
       console.error('Error in /api/parse-bill:', error);
       const message = error instanceof Error ? error.message : 'Failed to read supplier bill photo.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai-advisor', async (req, res) => {
+    try {
+      const { question, shopSnapshot } = req.body ?? {};
+      if (typeof question !== 'string' || question.trim().length === 0 || question.length > 500) {
+        return res.status(400).json({ error: 'Please ask a valid business question (1 to 500 characters).' });
+      }
+      if (!shopSnapshot || typeof shopSnapshot !== 'object') {
+        return res.status(400).json({ error: 'Missing shop performance snapshot.' });
+      }
+
+      const ai = createGeminiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error: 'Gemini API key is not configured on the server. Please check Settings > Secrets.',
+        });
+      }
+
+      // Cap snapshot payload size strictly for safety
+      const safeSnapshotStr = JSON.stringify(shopSnapshot).slice(0, 12_000);
+
+      const prompt = [
+        'REAL SHOP DATA SNAPSHOT (use ONLY these numbers; never invent stock, prices, or transactions):',
+        safeSnapshotStr,
+        '',
+        `SHOPKEEPER QUESTION: "${question.trim()}"`,
+        '',
+        'Instructions:',
+        '- Answer directly and practically in both English (answerEn) and natural Hindi/Hinglish (answerHi).',
+        '- Cite exact ₹ INR figures, product names, or customer Udhaar balances from the snapshot above.',
+        '- If the requested data is not in the snapshot, explicitly state that no record exists rather than guessing.',
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are Dukaan Dost AI Business Advisor for Indian retail shopkeepers. Ground every number strictly in the provided shop snapshot. Never fabricate inventory quantities, prices, or sales.',
+          responseMimeType: 'application/json',
+          responseSchema: advisorResponseSchema,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+
+      const raw = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(raw);
+      return res.json(parsed);
+    } catch (error: unknown) {
+      console.error('Error in /api/ai-advisor:', error);
+      const message = error instanceof Error ? error.message : 'Failed to generate advisor insight.';
       return res.status(500).json({ error: message });
     }
   });

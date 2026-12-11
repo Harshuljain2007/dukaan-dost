@@ -14,6 +14,7 @@ import { useShop } from '../context/ShopContext';
 import { SHELF_LIFE_TABLE, diffDaysIso, formatShortDate } from '../data/shelfLife';
 import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
 import { ProductBadge } from './ProductBadge';
+import { PWAInstallButton } from './PWAControls';
 import avatarImg from '../assets/images/avatar_shopkeeper_1797004909295.jpg';
 
 interface WorkspaceToolbarProps {
@@ -275,6 +276,9 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                 </AnimatePresence>
               </div>
             )}
+
+            {/* Installable PWA Trigger */}
+            <PWAInstallButton />
 
             {/* Compact Language Switch */}
             <div className="hidden sm:inline-flex items-center rounded-lg border border-[#E2E8F0] dark:border-[#262B33] bg-white dark:bg-[#191D22] p-0.5">
