@@ -22,34 +22,34 @@ export const WorkspaceToolbar: React.FC = () => {
   const copy = t(language);
 
   return (
-    <div className="border-b border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-[#0D1424]/75">
+    <div className="border-b border-[#E6E2EE] dark:border-[#252A3D] bg-[#F4F2FA]/85 dark:bg-[#151824]/90">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
         {/* Left: Shop context & virtual date */}
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm">
-          <span className="font-semibold text-slate-900 dark:text-slate-100">
+          <span className="font-semibold text-[#1F2430] dark:text-[#F2F1F7]">
             {profile?.shopName || (language === 'hi' ? 'शर्मा किराना (डेमो)' : 'Sharma Kirana (Demo)')}
           </span>
-          <span className="text-slate-400" aria-hidden="true">
+          <span className="text-[#A8A3BC]" aria-hidden="true">
             ·
           </span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#5B6070] dark:text-[#A3A7BC] tabular-nums">
             <Calendar className="h-3.5 w-3.5" />
             <span>{formatShortDate(virtualTodayIso)}</span>
             {dayOffset > 0 && (
-              <span className="font-semibold text-amber-600 dark:text-amber-400">
+              <span className="font-semibold text-[#8A4F08] dark:text-[#FCD48B]">
                 (+{dayOffset}d)
               </span>
             )}
           </span>
           {isDemoMode && (
             <>
-              <span className="hidden sm:inline text-slate-400" aria-hidden="true">
+              <span className="hidden sm:inline text-[#A8A3BC]" aria-hidden="true">
                 ·
               </span>
               <button
                 type="button"
                 onClick={loginWithGoogle}
-                className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-[#246A52] dark:text-[#8CE0BD] hover:underline cursor-pointer"
               >
                 <Cloud className="h-3.5 w-3.5" />
                 <span>{language === 'hi' ? 'क्लाउड सिंक के लिए साइन इन करें' : 'Sign in to sync'}</span>
@@ -63,17 +63,17 @@ export const WorkspaceToolbar: React.FC = () => {
           <div
             role="group"
             aria-label="Fast-forward demo date"
-            className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 p-0.5"
+            className="inline-flex items-center gap-0.5 rounded-xl bg-[#FEF6E4] dark:bg-[#2A2319] border border-[#F7E0B5] dark:border-[#4A3C26] p-0.5"
           >
             {[0, 2, 4, 7].map((offset) => (
               <button
                 key={offset}
                 type="button"
                 onClick={() => setDayOffset(offset)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors tabular-nums cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors tabular-nums cursor-pointer whitespace-nowrap ${
                   dayOffset === offset
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-[#181B27] text-[#8A4F08] dark:text-[#FCD48B] shadow-xs'
+                    : 'text-[#7C5B2C] dark:text-[#C5AE82] hover:text-[#1F2430] dark:hover:text-white'
                 }`}
               >
                 {offset === 0 ? (language === 'hi' ? 'आज' : 'Today') : `+${offset}d`}
@@ -81,14 +81,14 @@ export const WorkspaceToolbar: React.FC = () => {
             ))}
           </div>
 
-          <div className="hidden sm:inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800/90 p-0.5">
+          <div className="hidden sm:inline-flex items-center rounded-xl bg-white dark:bg-[#1E2233] border border-[#E6E2EE] dark:border-[#2E344B] p-0.5">
             <button
               type="button"
               onClick={() => setLanguage('en')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 language === 'en'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-[#F2EFFB] dark:bg-[#2B2742] text-[#372B66] dark:text-[#DDD6FE]'
+                  : 'text-[#5B6070] dark:text-[#A3A7BC]'
               }`}
             >
               EN
@@ -96,10 +96,10 @@ export const WorkspaceToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => setLanguage('hi')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 language === 'hi'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-[#F2EFFB] dark:bg-[#2B2742] text-[#372B66] dark:text-[#DDD6FE]'
+                  : 'text-[#5B6070] dark:text-[#A3A7BC]'
               }`}
             >
               हिन्दी
@@ -110,7 +110,7 @@ export const WorkspaceToolbar: React.FC = () => {
             type="button"
             onClick={toggleTheme}
             aria-label="Toggle dark mode"
-            className="hidden sm:inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="hidden sm:inline-flex items-center justify-center rounded-xl border border-[#E6E2EE] dark:border-[#2E344B] bg-white dark:bg-[#1E2233] px-2.5 py-1.5 text-xs font-medium text-[#3F4454] dark:text-[#E5E6F0] hover:bg-[#F2EFFB] dark:hover:bg-[#282D42] transition-colors cursor-pointer"
           >
             {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
@@ -119,7 +119,7 @@ export const WorkspaceToolbar: React.FC = () => {
             <button
               type="button"
               onClick={loginWithGoogle}
-              className="sm:hidden inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+              className="sm:hidden inline-flex items-center gap-1 rounded-xl bg-[#2D7A5F] px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
             >
               <LogIn className="h-3.5 w-3.5" />
               <span>{copy.signIn}</span>

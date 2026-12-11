@@ -39,21 +39,21 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#090E17] px-6 py-12">
-          <div className="max-w-md w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] p-8 text-center">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400">
+        <div className="min-h-screen flex items-center justify-center bg-[#F9F8FC] dark:bg-[#11131C] px-6 py-12">
+          <div className="max-w-md w-full rounded-3xl border border-[#F7D1C9] dark:border-[#4D2E35] bg-white dark:bg-[#181B27] p-8 text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDEEEB] dark:bg-[#2B1B22] text-[#9F2D3A] dark:text-[#F9A8B4]">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-xl font-semibold text-[#1F2430] dark:text-[#F8F7FC]">
               Something went wrong
             </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 break-words">
+            <p className="mt-2 text-sm text-[#5B6070] dark:text-[#A3A7BC] break-words">
               {this.state.message}
             </p>
             <button
               type="button"
               onClick={this.handleReset}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+              className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-[#2D7A5F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#24664F] transition-colors cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" />
               Try again

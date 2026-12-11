@@ -13,12 +13,12 @@ function MainShell() {
   const { activeTab, authError, clearAuthError, toastMessage, language } = useShop();
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#090E17] dark:text-slate-100 transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-[#F9F8FC] text-[#1F2430] dark:bg-[#11131C] dark:text-[#F2F1F7] transition-colors duration-200">
       <Navbar />
 
       {authError && (
         <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#F5C7BE] dark:border-[#63363E] bg-[#FDEEEB] dark:bg-[#2B1B22] px-4 py-3 text-sm text-[#9F2D3A] dark:text-[#F9A8B4]">
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{authError}</span>
@@ -27,7 +27,7 @@ function MainShell() {
               type="button"
               onClick={clearAuthError}
               aria-label="Dismiss error"
-              className="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-pointer"
+              className="p-1 rounded-lg hover:bg-[#F7DBD5] dark:hover:bg-[#3F2630] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -52,9 +52,9 @@ function MainShell() {
         </AnimatePresence>
       </main>
 
-      {/* Quiet Editorial Footer */}
-      <footer className="hidden md:block border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0B1220]">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5 text-xs text-slate-500 dark:text-slate-400 lg:px-8">
+      {/* Quiet Pastel Footer */}
+      <footer className="hidden md:block border-t border-[#E6E2EE] dark:border-[#252A3D] bg-[#FFFFFF] dark:bg-[#151824]">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5 text-xs text-[#5B6070] dark:text-[#A3A7BC] lg:px-8">
           <span>
             © {new Date().getFullYear()} Dukaan Dost ·{' '}
             {language === 'hi'
@@ -69,7 +69,7 @@ function MainShell() {
         </div>
       </footer>
 
-      {/* Subtle Toast Confirmation */}
+      {/* Soft Pastel Toast Confirmation */}
       <AnimatePresence>
         {toastMessage && (
           <motion.div
@@ -79,9 +79,9 @@ function MainShell() {
             transition={{ duration: 0.18 }}
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-white px-4 py-3 text-sm font-medium text-white dark:text-slate-900 shadow-lg"
+            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 rounded-2xl border border-[#CBEAD9] dark:border-[#2C5446] bg-[#EBF7F1] dark:bg-[#192B26] px-4 py-3 text-sm font-medium text-[#14533C] dark:text-[#9BE8C7] shadow-lg"
           >
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 text-[#2D7A5F] dark:text-[#8CE0BD] shrink-0" />
             <span>{toastMessage}</span>
           </motion.div>
         )}

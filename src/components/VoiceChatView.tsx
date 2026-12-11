@@ -13,6 +13,7 @@ import {
 import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
+import sampleBillImg from '../assets/images/feature_bill_scan_1797004903443.jpg';
 
 interface SpeechRecognitionEventLike {
   resultIndex: number;
@@ -37,8 +38,6 @@ interface SpeechRecognitionLike {
   start: () => void;
   stop: () => void;
 }
-
-const SAMPLE_BILL_IMAGE_URL = '/src/assets/images/feature_bill_scan_1797004903443.jpg';
 
 const QUICK_PROMPTS = [
   {
@@ -213,7 +212,7 @@ export const VoiceChatView: React.FC = () => {
     setIsScanningBill(true);
     setSpeechError(null);
     try {
-      const response = await fetch(SAMPLE_BILL_IMAGE_URL);
+      const response = await fetch(sampleBillImg);
       const blob = await response.blob();
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -240,29 +239,29 @@ export const VoiceChatView: React.FC = () => {
 
       <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left: WhatsApp-Style Voice & Bill Chat Panel (8 cols) */}
-          <section className="lg:col-span-8 flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] overflow-hidden min-h-[560px] max-h-[76vh]">
+          {/* Left: Soft Pastel WhatsApp-Style Voice & Bill Chat Panel (8 cols) */}
+          <section className="lg:col-span-8 flex flex-col rounded-3xl border border-[#E6E2EE] dark:border-[#292E42] bg-white dark:bg-[#181B27] overflow-hidden min-h-[560px] max-h-[76vh]">
             {/* Chat Header */}
-            <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 px-5 py-4 bg-slate-50/70 dark:bg-slate-900/50">
+            <div className="flex items-center justify-between gap-4 border-b border-[#E6E2EE] dark:border-[#292E42] px-5 py-4 bg-[#F5FBF8] dark:bg-[#162320]">
               <div>
-                <h1 className="font-display text-lg font-bold text-slate-950 dark:text-slate-50">
+                <h1 className="font-display text-lg font-bold text-[#1F2430] dark:text-[#F8F7FC]">
                   {language === 'hi' ? 'Dukaan Dost वॉइस व बिल चैट' : 'Dukaan Dost Voice & Bill Assistant'}
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#2F5E4D] dark:text-[#9FD6BE]">
                   {language === 'hi'
                     ? 'हिंदी/हिंग्लिश में बोलें या बिल की फोटो भेजें — ऑटो एक्सपायरी के साथ अपडेट'
                     : 'Hindi & Hinglish voice parsing · Automatic shelf-life expiry · Bill OCR'}
                 </p>
               </div>
 
-              <div className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5 shrink-0">
+              <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#1E2233] border border-[#CBEAD9] dark:border-[#294A3E] p-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setSpeechLang('hi-IN')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                     speechLang === 'hi-IN'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-[#EBF7F1] dark:bg-[#234237] text-[#14533C] dark:text-[#8CE0BD]'
+                      : 'text-[#5B6070] dark:text-[#A3A7BC]'
                   }`}
                 >
                   हिन्दी (hi-IN)
@@ -270,10 +269,10 @@ export const VoiceChatView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSpeechLang('en-IN')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                     speechLang === 'en-IN'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-[#EBF7F1] dark:bg-[#234237] text-[#14533C] dark:text-[#8CE0BD]'
+                      : 'text-[#5B6070] dark:text-[#A3A7BC]'
                   }`}
                 >
                   EN-IN
@@ -282,7 +281,7 @@ export const VoiceChatView: React.FC = () => {
             </div>
 
             {/* Scrollable Messages Area */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-4 bg-slate-50/50 dark:bg-[#0B111E]">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-4 bg-[#FAF9FD] dark:bg-[#131520]">
               <AnimatePresence initial={false}>
                 {messages.map((msg) => {
                   const isUser = msg.role === 'user';
@@ -297,8 +296,8 @@ export const VoiceChatView: React.FC = () => {
                       <div
                         className={`max-w-[85%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                           isUser
-                            ? 'bg-emerald-600 text-white rounded-br-sm'
-                            : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] text-slate-800 dark:text-slate-100 rounded-bl-sm'
+                            ? 'border border-[#BFE4D0] dark:border-[#2C5446] bg-[#DFF3EA] dark:bg-[#1B362D] text-[#144332] dark:text-[#DDF8EB] rounded-br-sm'
+                            : 'border border-[#E6E2EE] dark:border-[#292E42] bg-white dark:bg-[#1B1F2E] text-[#1F2430] dark:text-[#F2F1F7] rounded-bl-sm'
                         }`}
                       >
                         <div className="flex items-center gap-2 text-[11px] opacity-75 mb-1">
@@ -325,8 +324,8 @@ export const VoiceChatView: React.FC = () => {
                           <p
                             className={`mt-2 pt-2 border-t text-xs font-mono ${
                               isUser
-                                ? 'border-white/20 text-emerald-50'
-                                : 'border-slate-100 dark:border-slate-800 text-emerald-700 dark:text-emerald-400'
+                                ? 'border-[#A7DABF] dark:border-[#2E5E4E] text-[#14533C] dark:text-[#9BE8C7]'
+                                : 'border-[#EFEBF5] dark:border-[#2A3045] text-[#246A52] dark:text-[#8CE0BD]'
                             }`}
                           >
                             {msg.summaryNote}
@@ -340,8 +339,8 @@ export const VoiceChatView: React.FC = () => {
 
               {(isSubmitting || isScanningBill) && (
                 <div className="flex justify-start">
-                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] px-4 py-3 text-xs font-medium text-slate-600 dark:text-slate-300">
-                    <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-[#DFD8F7] dark:border-[#343252] bg-[#F5F2FC] dark:bg-[#211E33] px-4 py-3 text-xs font-medium text-[#433378] dark:text-[#DDD6FE]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#5A4899] dark:text-[#C4B5FD]" />
                     <span>
                       {isScanningBill
                         ? language === 'hi'
@@ -359,16 +358,16 @@ export const VoiceChatView: React.FC = () => {
             </div>
 
             {/* Composer Footer */}
-            <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] p-3.5 sm:p-4">
+            <div className="border-t border-[#E6E2EE] dark:border-[#292E42] bg-white dark:bg-[#181B27] p-3.5 sm:p-4">
               {speechError && (
-                <p className="mb-2.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                <p className="mb-2.5 text-xs font-medium text-[#9F2D3A] dark:text-[#F9A8B4]">
                   {speechError}
                 </p>
               )}
 
               {isListening && (
-                <div className="mb-3 flex items-center justify-between rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2">
-                  <div className="flex items-center gap-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                <div className="mb-3 flex items-center justify-between rounded-2xl bg-[#EBF7F1] dark:bg-[#172823] border border-[#CBEAD9] dark:border-[#294A3E] px-3.5 py-2">
+                  <div className="flex items-center gap-2.5 text-xs font-semibold text-[#14533C] dark:text-[#8CE0BD]">
                     <Volume2 className="h-4 w-4" />
                     <span>{copy.listening}</span>
                   </div>
@@ -378,7 +377,7 @@ export const VoiceChatView: React.FC = () => {
                         key={i}
                         animate={{ scaleY: [0.35, h, 0.35] }}
                         transition={{ repeat: Infinity, duration: 0.7, delay: i * 0.1 }}
-                        className="w-1 h-full origin-bottom rounded-full bg-emerald-600 dark:bg-emerald-400"
+                        className="w-1 h-full origin-bottom rounded-full bg-[#2D7A5F] dark:bg-[#8CE0BD]"
                       />
                     ))}
                   </div>
@@ -407,7 +406,7 @@ export const VoiceChatView: React.FC = () => {
                   onClick={() => fileInputRef.current?.click()}
                   title={copy.scanBill}
                   aria-label={copy.scanBill}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#DFD8F7] dark:border-[#343252] bg-[#F2EFFB] dark:bg-[#211E33] text-[#433378] dark:text-[#DDD6FE] hover:bg-[#E7E0FA] dark:hover:bg-[#2B2742] transition-colors cursor-pointer shrink-0"
                 >
                   <Camera className="h-5 w-5" />
                 </button>
@@ -419,8 +418,8 @@ export const VoiceChatView: React.FC = () => {
                   aria-label={isListening ? 'Stop voice recording' : 'Start Hindi voice input'}
                   className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer shrink-0 ${
                     isListening
-                      ? 'bg-rose-600 text-white hover:bg-rose-700'
-                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      ? 'bg-[#C94A58] text-white hover:bg-[#B03C49]'
+                      : 'bg-[#2D7A5F] text-white hover:bg-[#24664F]'
                   }`}
                 >
                   {isListening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
@@ -432,13 +431,13 @@ export const VoiceChatView: React.FC = () => {
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   placeholder={copy.voicePlaceholder}
-                  className="flex-1 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="flex-1 min-h-[44px] rounded-xl border border-[#E6E2EE] dark:border-[#2E344B] bg-[#F9F8FC] dark:bg-[#131520] px-3.5 py-2 text-sm text-[#1F2430] dark:text-[#F2F1F7] placeholder:text-[#8E92A4] focus:outline-none focus:ring-2 focus:ring-[#2D7A5F]"
                 />
 
                 <button
                   type="submit"
                   disabled={!inputText.trim() || isSubmitting}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-45 transition-colors cursor-pointer shrink-0"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#2D7A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#24664F] disabled:opacity-45 transition-colors cursor-pointer shrink-0"
                 >
                   <Send className="h-4 w-4" />
                   <span className="hidden sm:inline">{copy.send}</span>
@@ -449,15 +448,15 @@ export const VoiceChatView: React.FC = () => {
 
           {/* Right: Quick Sample Voice Commands & Bill Photo OCR Card (4 cols) */}
           <aside className="lg:col-span-4 space-y-6">
-            {/* One-Tap Hinglish Commands */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] p-5">
+            {/* Soft Lavender One-Tap Hinglish Commands */}
+            <div className="rounded-3xl border border-[#DFD8F7] dark:border-[#343252] bg-[#FAF8FE] dark:bg-[#1C1A2B] p-5">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="font-display text-base font-semibold text-slate-950 dark:text-slate-50">
+                <Sparkles className="h-4 w-4 text-[#5A4899] dark:text-[#C4B5FD]" />
+                <h2 className="font-display text-base font-semibold text-[#1F2430] dark:text-[#F8F7FC]">
                   {language === 'hi' ? '1-टैप वॉइस उदाहरण' : 'Try One-Tap Hinglish Commands'}
                 </h2>
               </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-[#544A7A] dark:text-[#B9B2D9]">
                 {language === 'hi'
                   ? 'बिना माइक के भी तुरंत टेस्ट करें कि AI कैसे स्टॉक और एक्सपायरी समझता है।'
                   : 'Tap any real shopkeeper phrase to watch Gemini parse items, deduct sales, and set auto-expiry.'}
@@ -470,12 +469,12 @@ export const VoiceChatView: React.FC = () => {
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => handleSend(sample.label, 'voice')}
-                    className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 px-3.5 py-2.5 hover:border-emerald-500/60 dark:hover:border-emerald-500/60 transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full text-left rounded-2xl border border-[#E6E0F7] dark:border-[#322E4D] bg-white dark:bg-[#181B27] px-3.5 py-2.5 hover:border-[#2D7A5F] dark:hover:border-[#8CE0BD] transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <p className="text-sm font-medium text-[#1F2430] dark:text-[#F2F1F7]">
                       “{sample.label}”
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-0.5 text-xs text-[#6A6F82] dark:text-[#A3A7BC]">
                       {sample.hint}
                     </p>
                   </button>
@@ -483,20 +482,20 @@ export const VoiceChatView: React.FC = () => {
               </div>
             </div>
 
-            {/* Supplier Bill Photo OCR Showcase */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131C2B] p-5">
-              <h2 className="font-display text-base font-semibold text-slate-950 dark:text-slate-50">
+            {/* Soft Sky Mist Supplier Bill Photo OCR Showcase */}
+            <div className="rounded-3xl border border-[#D0E4F7] dark:border-[#2C3E57] bg-[#F5F9FE] dark:bg-[#161F2D] p-5">
+              <h2 className="font-display text-base font-semibold text-[#1F2430] dark:text-[#F8F7FC]">
                 {language === 'hi' ? 'सप्लायर बिल फोटो स्कैनर' : 'Supplier Bill Photo Scanner'}
               </h2>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-[#395575] dark:text-[#A9C7E8]">
                 {language === 'hi'
                   ? 'होलसेल पर्ची की फोटो अपलोड करें या नीचे सैंपल बिल से लाइव AI OCR टेस्ट करें।'
                   : 'Upload any paper invoice photo or run our live sample wholesale slip through Gemini Vision OCR.'}
               </p>
 
-              <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+              <div className="mt-4 overflow-hidden rounded-2xl border border-[#D0E4F7] dark:border-[#2C3E57] bg-white dark:bg-[#11131C]">
                 <img
-                  src={SAMPLE_BILL_IMAGE_URL}
+                  src={sampleBillImg}
                   alt="Sample wholesale delivery bill"
                   referrerPolicy="no-referrer"
                   className="aspect-[4/3] w-full object-cover"
@@ -508,7 +507,7 @@ export const VoiceChatView: React.FC = () => {
                   type="button"
                   disabled={isScanningBill}
                   onClick={handleTrySampleBill}
-                  className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+                  className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-[#2D7A5F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#24664F] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {isScanningBill ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -522,7 +521,7 @@ export const VoiceChatView: React.FC = () => {
                   type="button"
                   disabled={isScanningBill}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-[#C2DCF5] dark:border-[#334A6B] bg-white dark:bg-[#181B27] px-4 py-2.5 text-sm font-medium text-[#1E4B7A] dark:text-[#93C5FD] hover:bg-[#EBF4FD] dark:hover:bg-[#1E2B40] transition-colors cursor-pointer"
                 >
                   <Camera className="h-4 w-4" />
                   <span>{copy.scanBill}</span>
@@ -532,7 +531,7 @@ export const VoiceChatView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('plan')}
-                className="mt-4 w-full text-center text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                className="mt-4 w-full text-center text-xs font-semibold text-[#1E4B7A] dark:text-[#93C5FD] hover:underline cursor-pointer"
               >
                 {language === 'hi'
                   ? 'अपडेट के बाद आज की कार्य-सूची देखें →'
