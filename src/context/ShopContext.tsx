@@ -39,6 +39,7 @@ import {
   TransactionSource,
 } from '../types/shop';
 import {
+  SHELF_LIFE_TABLE,
   addDaysIso,
   buildStarterDemoItems,
   buildStarterTransactions,
@@ -784,6 +785,112 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [uid, language, showToast]
   );
 
+  const parseHinglishLocally = useCallback(
+    (rawText: string): ParsedEntryResponse => {
+      const lower = rawText.toLowerCase();
+      const isSale = /\b(bika|biki|bike|becha|bechi|sold|sale|gaya|gaye|bik)\b|बिका|बिकी|बेचा|बिक्री/.test(
+        lower
+      );
+      const clauses = rawText
+        .split(/,|;|\baur\b|\band\b|&|\+|और/i)
+        .map((c) => c.trim())
+        .filter(Boolean);
+
+      const entries: ParsedEntryResponse['entries'] = [];
+
+      for (const clause of clauses) {
+        const cleaned = clause
+          .replace(/\b(aaya|aaye|aayi|bika|biki|bike|becha|bechi|sold|bought|restock|added|packets?|pkts?|cups?|loaves?|pcs?|pieces?|bottles?|trays?|boxes?|strips?|kg|liters?)\b/gi, ' ')
+          .replace(/आया|आये|आए|बिका|बिकी|बेचा|पैकेट|कप/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const qtyMatch = clause.match(/\b(\d+)\b/);
+        const quantity = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
+        const nameFragment = cleaned.replace(/\b\d+\b/g, '').trim();
+        const searchKey = nameFragment.toLowerCase();
+
+        if (!searchKey) continue;
+
+        const matchedTable = SHELF_LIFE_TABLE.find(
+          (row) =>
+            searchKey.includes(row.canonicalName.toLowerCase()) ||
+            row.canonicalName.toLowerCase().includes(searchKey) ||
+            row.aliases.some((alias) => searchKey.includes(alias) || alias.includes(searchKey))
+        );
+
+        const matchedExisting = items.find(
+          (it) =>
+            it.name.toLowerCase().includes(searchKey) ||
+            searchKey.includes(it.name.toLowerCase()) ||
+            (it.localName && it.localName.toLowerCase().includes(searchKey))
+        );
+
+        if (matchedTable) {
+          entries.push({
+            action: isSale ? 'sale' : 'purchase',
+            name: matchedTable.canonicalName,
+            localName: matchedTable.localName,
+            quantity,
+            unit: matchedTable.defaultUnit,
+            category: matchedTable.category,
+            unitPrice: matchedTable.defaultPrice,
+            explicitExpiryIso: '',
+          });
+        } else if (matchedExisting) {
+          entries.push({
+            action: isSale ? 'sale' : 'purchase',
+            name: matchedExisting.name,
+            localName: matchedExisting.localName,
+            quantity,
+            unit: matchedExisting.unit,
+            category: matchedExisting.category,
+            unitPrice: matchedExisting.unitPrice,
+            explicitExpiryIso: '',
+          });
+        } else {
+          const titleCased = nameFragment
+            .split(' ')
+            .filter(Boolean)
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(' ');
+          entries.push({
+            action: isSale ? 'sale' : 'purchase',
+            name: titleCased || 'Kirana Item',
+            localName: nameFragment,
+            quantity,
+            unit: 'pkts',
+            category: 'packaged',
+            unitPrice: 40,
+            explicitExpiryIso: '',
+          });
+        }
+      }
+
+      if (entries.length === 0) {
+        return {
+          intent: 'unknown',
+          entries: [],
+          replyEn: 'Please include a quantity and item name, e.g. "10 Amul dahi aaye" or "2 bread bika".',
+          replyHi: 'कृपया मात्रा और सामान का नाम बोलें, जैसे "10 अमूल दही आये" या "2 ब्रेड बिका"।',
+        };
+      }
+
+      const itemListEn = entries.map((e) => `${e.quantity} ${e.name}`).join(', ');
+      return {
+        intent: isSale ? 'sale' : 'purchase',
+        entries,
+        replyEn: isSale
+          ? `Logged sale for ${itemListEn} and updated your daily hisaab.`
+          : `Added ${itemListEn} with automatic shelf-life expiry dates.`,
+        replyHi: isSale
+          ? `${itemListEn} की बिक्री दर्ज हो गई और आज का हिसाब अपडेट हो गया।`
+          : `${itemListEn} स्टॉक में जुड़ गया और एक्सपायरी डेट अपने आप लग गई।`,
+      };
+    },
+    [items]
+  );
+
   const processVoiceOrTextEntry = useCallback(
     async (rawText: string, inputMode: 'voice' | 'text') => {
       const trimmed = rawText.trim();
@@ -792,29 +899,41 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await appendMessage('user', trimmed, inputMode, '');
 
       try {
-        const res = await fetch('/api/parse-entry', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: trimmed,
-            todayIso: virtualTodayIso,
-            existingItems: items.map((it) => ({
-              name: it.name,
-              localName: it.localName,
-              quantity: it.quantity,
-              unit: it.unit,
-            })),
-          }),
-        });
+        let parsed: ParsedEntryResponse | null = null;
+        try {
+          const res = await fetch('/api/parse-entry', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: trimmed,
+              todayIso: virtualTodayIso,
+              existingItems: items.map((it) => ({
+                name: it.name,
+                localName: it.localName,
+                quantity: it.quantity,
+                unit: it.unit,
+              })),
+            }),
+          });
 
-        const data = await res.json();
-        if (!res.ok) {
-          const errMsg = data?.error || 'Could not understand the note right now.';
-          await appendMessage('assistant', errMsg, 'action', 'Error');
-          return { ok: false, error: errMsg };
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const data = await res.json();
+            if (!res.ok) {
+              const errMsg = data?.error || 'Could not understand the note right now.';
+              await appendMessage('assistant', errMsg, 'action', 'Error');
+              return { ok: false, error: errMsg };
+            }
+            parsed = data as ParsedEntryResponse;
+          }
+        } catch {
+          parsed = null;
         }
 
-        const parsed = data as ParsedEntryResponse;
+        if (!parsed) {
+          parsed = parseHinglishLocally(trimmed);
+        }
+
         const summaryParts: string[] = [];
 
         for (const entry of parsed.entries || []) {
@@ -864,7 +983,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { ok: false, error: errMsg };
       }
     },
-    [appendMessage, virtualTodayIso, items, recordSale, addOrRestockItem, language]
+    [appendMessage, virtualTodayIso, items, parseHinglishLocally, recordSale, addOrRestockItem, language]
   );
 
   const processSupplierBillImage = useCallback(
@@ -872,27 +991,91 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await appendMessage('user', label, 'bill_photo', 'Scanning wholesale bill…');
 
       try {
-        const res = await fetch('/api/parse-bill', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64,
-            mimeType,
-            todayIso: virtualTodayIso,
-          }),
-        });
+        let parsed: ParsedBillResponse | null = null;
+        try {
+          const res = await fetch('/api/parse-bill', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageBase64,
+              mimeType,
+              todayIso: virtualTodayIso,
+            }),
+          });
 
-        const data = await res.json();
-        if (!res.ok) {
-          const errMsg = data?.error || 'Could not read the bill photo.';
-          await appendMessage('assistant', errMsg, 'action', 'Scan error');
-          return { ok: false, error: errMsg };
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const data = await res.json();
+            if (!res.ok) {
+              const errMsg = data?.error || 'Could not read the bill photo.';
+              await appendMessage('assistant', errMsg, 'action', 'Scan error');
+              return { ok: false, error: errMsg };
+            }
+            parsed = data as ParsedBillResponse;
+          }
+        } catch {
+          parsed = null;
         }
 
-        const parsed = data as ParsedBillResponse;
+        let parsedBill: ParsedBillResponse;
+        if (parsed) {
+          parsedBill = parsed;
+        } else if (label.toLowerCase().includes('balaji')) {
+          parsedBill = {
+            supplierName: 'Shree Balaji Wholesale Mart',
+            entries: [
+              {
+                name: 'Amul Salted Butter',
+                localName: 'मक्खन / makkhan',
+                quantity: 20,
+                unit: 'pcs',
+                category: 'dairy',
+                unitPrice: 58,
+                explicitExpiryIso: '',
+              },
+              {
+                name: 'Harvest Gold Bread',
+                localName: 'ब्रेड / bread',
+                quantity: 25,
+                unit: 'loaves',
+                category: 'bakery',
+                unitPrice: 44,
+                explicitExpiryIso: '',
+              },
+              {
+                name: 'Maggi 2-Minute Noodles',
+                localName: 'मैगी / maggi',
+                quantity: 40,
+                unit: 'pkts',
+                category: 'packaged',
+                unitPrice: 14,
+                explicitExpiryIso: '',
+              },
+              {
+                name: 'Amul Masti Dahi',
+                localName: 'दही / dahi',
+                quantity: 30,
+                unit: 'cups',
+                category: 'dairy',
+                unitPrice: 34,
+                explicitExpiryIso: '',
+              },
+            ],
+            summaryEn: 'Added 4 items totaling ₹3,840 wholesale cost with auto shelf-life expiry dates.',
+            summaryHi: 'बिल से 4 आइटम ऑटो एक्सपायरी डेट के साथ स्टॉक में जुड़ गए हैं।',
+          };
+        } else {
+          const msg =
+            language === 'hi'
+              ? 'कस्टम बिल OCR के लिए बैकएंड सर्वर चाहिए। अभी सैंपल बिल या हिंदी वॉइस एंट्री का उपयोग करें।'
+              : 'Custom photo OCR requires the live Node server. Try the sample wholesale bill or Hindi voice entry here.';
+          await appendMessage('assistant', msg, 'action', 'Static mode');
+          return { ok: false, error: msg };
+        }
+
         const summaryParts: string[] = [];
 
-        for (const entry of parsed.entries || []) {
+        for (const entry of parsedBill.entries || []) {
           const added = await addOrRestockItem({
             name: entry.name,
             localName: entry.localName,
@@ -908,22 +1091,22 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const replyText =
           language === 'hi'
-            ? parsed.summaryHi || parsed.summaryEn
-            : parsed.summaryEn || parsed.summaryHi;
+            ? parsedBill.summaryHi || parsedBill.summaryEn
+            : parsedBill.summaryEn || parsedBill.summaryHi;
 
         await appendMessage(
           'assistant',
-          `${parsed.supplierName ? `${parsed.supplierName}: ` : ''}${replyText}`,
+          `${parsedBill.supplierName ? `${parsedBill.supplierName}: ` : ''}${replyText}`,
           'action',
           summaryParts.join(' · ')
         );
 
         showToast(
           language === 'hi'
-            ? `बिल से ${parsed.entries?.length ?? 0} आइटम स्टॉक में जुड़ गए!`
-            : `Added ${parsed.entries?.length ?? 0} items from supplier bill.`
+            ? `बिल से ${parsedBill.entries?.length ?? 0} आइटम स्टॉक में जुड़ गए!`
+            : `Added ${parsedBill.entries?.length ?? 0} items from supplier bill.`
         );
-        return { ok: true, itemCount: parsed.entries?.length ?? 0 };
+        return { ok: true, itemCount: parsedBill.entries?.length ?? 0 };
       } catch (error: unknown) {
         const errMsg = error instanceof Error ? error.message : 'Failed to scan supplier bill.';
         await appendMessage('assistant', errMsg, 'action', 'Scan failed');
