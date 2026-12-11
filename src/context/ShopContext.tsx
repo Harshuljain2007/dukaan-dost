@@ -144,7 +144,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (typeof window !== 'undefined') {
       return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
     }
-    return 'dark';
+    return 'light';
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>('plan');
   const [globalSearch, setGlobalSearch] = useState('');
@@ -184,7 +184,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const next = prev === 'dark' ? 'light' : 'dark';
       document.documentElement.classList.toggle('dark', next === 'dark');
       try {
-        localStorage.setItem('dukaan-dost-theme-v2', next);
+        localStorage.setItem('dukaan-dost-theme-v3', next);
       } catch {
         // Ignore storage errors
       }

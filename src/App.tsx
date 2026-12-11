@@ -15,18 +15,18 @@ function MainShell() {
   const [showSplash, setShowSplash] = useState(true);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F5F7] text-[#14171A] dark:bg-[#0D0E10] dark:text-[#F3F4F6] transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-[#EBDFD7] text-[#060606] dark:bg-[#12100E] dark:text-[#F5EFEA] transition-colors duration-200">
       <AnimatePresence>
         {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
       </AnimatePresence>
 
       <Navbar />
 
-      {/* Main Content Area offset for Desktop 88px Vertical Rail */}
-      <div className="flex-1 flex flex-col md:pl-[88px] min-w-0">
+      {/* Main Content Area offset for Desktop 228px Jet-Black Promage Sidebar */}
+      <div className="flex-1 flex flex-col md:pl-[228px] min-w-0">
         {authError && (
           <div className="mx-auto mt-4 w-full max-w-[1380px] px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#FCA5A5] dark:border-[#5C262C] bg-[#FEF2F2] dark:bg-[#241416] px-4 py-3 text-sm text-[#B91C1C] dark:text-[#FCA5A5]">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#FCA5A5] dark:border-[#5C262C] bg-[#FEF2F2] dark:bg-[#241416] px-4 py-3 text-sm text-[#B91C1C] dark:text-[#FCA5A5]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{authError}</span>
@@ -60,9 +60,9 @@ function MainShell() {
           </AnimatePresence>
         </main>
 
-        {/* Quiet Obsidian Footer */}
-        <footer className="hidden md:block border-t border-[#E2E5EA] dark:border-[#1E2126] bg-white dark:bg-[#0D0E10]">
-          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-4 px-6 py-4 text-xs text-[#6B7280] dark:text-[#6E7582] lg:px-8">
+        {/* Quiet Warm-Sand Footer */}
+        <footer className="hidden md:block border-t border-[#DFD1C8] dark:border-[#241F1B] bg-[#EBDFD7] dark:bg-[#12100E]">
+          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-4 px-6 py-4 text-xs text-[#6B5E55] dark:text-[#9A8E85] lg:px-8">
             <span>
               © {new Date().getFullYear()} Dukaan Dost ·{' '}
               {language === 'hi'
@@ -78,7 +78,7 @@ function MainShell() {
         </footer>
       </div>
 
-      {/* Crisp Dark/Cyan Toast Confirmation */}
+      {/* Crisp Jet-Black & Coral Toast Confirmation */}
       <AnimatePresence>
         {toastMessage && (
           <motion.div
@@ -88,9 +88,9 @@ function MainShell() {
             transition={{ duration: 0.18 }}
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 rounded-xl border border-[#0097B2]/40 bg-white dark:bg-[#191B1E] px-4 py-3 text-sm font-medium text-[#14171A] dark:text-white shadow-2xl"
+            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 rounded-2xl border border-[#E65F2B]/30 bg-[#060606] px-4 py-3 text-sm font-medium text-white shadow-2xl"
           >
-            <CheckCircle2 className="h-4 w-4 text-[#2AD4A5] shrink-0" />
+            <CheckCircle2 className="h-4 w-4 text-[#E65F2B] shrink-0" />
             <span>{toastMessage}</span>
           </motion.div>
         )}

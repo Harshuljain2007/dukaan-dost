@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -18,7 +18,7 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23191B1E'/%3E%3Crect x='14' y='14' width='36' height='36' rx='10' fill='%230097B2'/%3E%3Cpath d='M24 26h16M32 18v16M25 40h14' stroke='%23FFFFFF' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23060606'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%23E65F2B'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23FFFFFF'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,19 +29,19 @@
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('dukaan-dost-theme-v2');
-          if (saved === 'light') {
-            document.documentElement.classList.remove('dark');
-          } else {
+          var saved = localStorage.getItem('dukaan-dost-theme-v3');
+          if (saved === 'dark') {
             document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
           }
         } catch (e) {
-          document.documentElement.classList.add('dark');
+          document.documentElement.classList.remove('dark');
         }
       })();
     </script>
   </head>
-  <body class="bg-[#F4F5F7] text-[#14171A] dark:bg-[#0D0E10] dark:text-[#F3F4F6] antialiased selection:bg-[#0097B2]/30 selection:text-white">
+  <body class="bg-[#EBDFD7] text-[#060606] dark:bg-[#12100E] dark:text-[#F5EFEA] antialiased selection:bg-[#E65F2B]/25 selection:text-[#060606]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
