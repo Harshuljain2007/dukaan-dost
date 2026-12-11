@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
@@ -171,6 +172,69 @@ const advisorResponseSchema = {
   required: ['answerEn', 'answerHi', 'highlights', 'actionTips'],
 };
 
+const productScanResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    detected: {
+      type: Type.BOOLEAN,
+      description: 'True if a retail product, medicine strip, grocery pack, or barcode is visible.',
+    },
+    barcode: {
+      type: Type.STRING,
+      description: 'Exact printed EAN-13, EAN-8, UPC, or Code-128 barcode digits ONLY if clearly visible; otherwise "".',
+    },
+    name: {
+      type: Type.STRING,
+      description: 'Clean Indian retail product name (e.g. "Maggi 2-Minute Noodles", "Amul Masti Dahi"). Empty if unclear.',
+    },
+    localName: {
+      type: Type.STRING,
+      description: 'Common Hindi/local retail alias (e.g. "noodles", "dahi", "chai", "namak").',
+    },
+    category: {
+      type: Type.STRING,
+      description: 'One of: dairy, bakery, packaged, staples, beverages, medical',
+    },
+    unit: {
+      type: Type.STRING,
+      description: 'Packaging unit: pkts, bottles, boxes, loaves, cups, kg, strips, or pcs.',
+    },
+    unitPrice: {
+      type: Type.NUMBER,
+      description: 'Printed MRP in INR ONLY if clearly printed on the pack; otherwise 0 (NEVER guess or invent MRP).',
+    },
+    explicitExpiryIso: {
+      type: Type.STRING,
+      description: 'YYYY-MM-DD expiry / best-before date ONLY if printed on the pack; otherwise "".',
+    },
+    gstRate: {
+      type: Type.NUMBER,
+      description: 'Standard Indian GST slab for this category: 0, 5, 12, or 18.',
+    },
+    confidenceNoteEn: {
+      type: Type.STRING,
+      description: 'Brief 1-sentence note on what was read from the package or barcode.',
+    },
+    confidenceNoteHi: {
+      type: Type.STRING,
+      description: 'Brief 1-sentence Hindi/Hinglish note on what was read from the package or barcode.',
+    },
+  },
+  required: [
+    'detected',
+    'barcode',
+    'name',
+    'localName',
+    'category',
+    'unit',
+    'unitPrice',
+    'explicitExpiryIso',
+    'gstRate',
+    'confidenceNoteEn',
+    'confidenceNoteHi',
+  ],
+};
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
@@ -313,6 +377,84 @@ async function startServer() {
     }
   });
 
+  app.post('/api/scan-product', async (req, res) => {
+    try {
+      const { imageBase64, mimeType, existingItems, todayIso } = req.body ?? {};
+      if (typeof imageBase64 !== 'string' || imageBase64.length < 32 || imageBase64.length > 10_000_000) {
+        return res.status(400).json({ error: 'Please capture or upload a valid product or barcode photo.' });
+      }
+      if (typeof mimeType !== 'string' || !ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
+        return res.status(400).json({ error: 'Unsupported image format. Please use JPG, PNG, or WebP.' });
+      }
+
+      const ai = createGeminiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error: 'Gemini API key is not configured on the server. Please check Settings > Secrets.',
+        });
+      }
+
+      const safeToday =
+        typeof todayIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
+          ? todayIso
+          : new Date().toISOString().slice(0, 10);
+
+      const catalogContext = Array.isArray(existingItems)
+        ? existingItems
+            .slice(0, 40)
+            .map(
+              (it: { name?: string; barcode?: string; unit?: string; unitPrice?: number }) =>
+                `${String(it.name ?? '').slice(0, 50)}${it.barcode ? ` [EAN:${String(it.barcode).slice(0, 24)}]` : ''} (${String(it.unit ?? 'pkts')}, ₹${Number(it.unitPrice ?? 0)})`
+            )
+            .join('; ')
+        : '';
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: imageBase64,
+              },
+            },
+            {
+              text: [
+                `Today is ${safeToday}.`,
+                catalogContext ? `Existing shop catalog: ${catalogContext}` : 'Shop catalog is empty.',
+                'Inspect this photo of a retail product pack, bottle, medicine strip, or printed barcode.',
+                'STRICT RULES:',
+                '1. If a barcode number is printed/visible, extract the exact digits in "barcode"; otherwise "".',
+                '2. Identify the exact brand + product name (reuse the exact name from Existing shop catalog if it matches).',
+                '3. Extract "unitPrice" (MRP in ₹) ONLY if clearly printed on the pack; otherwise return 0 (never fabricate).',
+                '4. Extract "explicitExpiryIso" (YYYY-MM-DD) ONLY if an EXP / Best Before / Use By date is visibly printed; otherwise "".',
+                '5. Choose the closest category (dairy, bakery, packaged, staples, beverages, medical) and Indian GST slab (0, 5, 12, or 18).',
+              ].join('\n'),
+            },
+          ],
+        },
+        config: {
+          systemInstruction:
+            'You are Dukaan Dost visual product and barcode scanner for Indian local kirana, dairy, bakery, and medical stores. Read visible product packaging and barcodes accurately into strict JSON without fabricating unprinted prices or dates.',
+          responseMimeType: 'application/json',
+          responseSchema: productScanResponseSchema,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+
+      const raw = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(raw);
+      return res.json(parsed);
+    } catch (error: unknown) {
+      console.error('Error in /api/scan-product:', error);
+      const message = error instanceof Error ? error.message : 'Failed to scan product image.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
   app.post('/api/ai-advisor', async (req, res) => {
     try {
       const { question, shopSnapshot } = req.body ?? {};
@@ -370,9 +512,15 @@ async function startServer() {
   });
 
   const isProd = process.env.NODE_ENV === 'production';
+  const httpServer = http.createServer(app);
+
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -390,7 +538,7 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Dukaan Dost server running on http://0.0.0.0:${port}`);
   });
 }

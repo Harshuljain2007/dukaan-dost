@@ -3,6 +3,7 @@ import {
   Camera,
   CheckCircle2,
   CreditCard,
+  Loader2,
   Minus,
   Plus,
   Printer,
@@ -11,6 +12,7 @@ import {
   Search,
   Send,
   ShoppingCart,
+  Sparkles,
   Trash2,
   UserCheck,
   Wallet,
@@ -52,6 +54,7 @@ export const SmartBillingView: React.FC = () => {
   // Camera barcode scanner modal state
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerStatus, setScannerStatus] = useState('');
+  const [aiReadingFrame, setAiReadingFrame] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -110,13 +113,62 @@ export const SmartBillingView: React.FC = () => {
   const handleBarcodeLookup = (rawCode: string) => {
     const code = rawCode.trim();
     if (!code) return;
-    const match = activeItems.find((it) => it.barcode === code || it.name.toLowerCase() === code.toLowerCase());
+    const match = activeItems.find(
+      (it) => it.barcode === code || it.name.toLowerCase() === code.toLowerCase()
+    );
     if (match) {
       addToCart(match.id);
       setBarcodeInput('');
       showToast(language === 'hi' ? `स्कैन हुआ: ${match.name} कार्ट में जुड़ा` : `Scanned: ${match.name} added to bill`);
     } else {
       showToast(language === 'hi' ? `बारकोड ${code} स्टॉक में नहीं मिला।` : `Barcode ${code} not found in stock.`);
+    }
+  };
+
+  const handleSnapPosFrame = async () => {
+    if (!videoRef.current || videoRef.current.readyState < 2 || aiReadingFrame) return;
+    setAiReadingFrame(true);
+    try {
+      const video = videoRef.current;
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 960 / Math.max(1, video.videoWidth));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const base64 = (canvas.toDataURL('image/jpeg', 0.84).split(',')[1] || '');
+      const res = await fetch('/api/scan-product', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64,
+          mimeType: 'image/jpeg',
+          existingItems: activeItems.slice(0, 40).map((it) => ({
+            name: it.name,
+            barcode: it.barcode || '',
+            unit: it.unit,
+            unitPrice: it.unitPrice,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'AI frame scan failed.');
+      const candidate = data.barcode || data.name || '';
+      if (candidate) {
+        handleBarcodeLookup(candidate);
+        setScannerOpen(false);
+      } else {
+        setScannerStatus(
+          language === 'hi'
+            ? 'कोई आइटम साफ नहीं दिखा — कृपया दोबारा प्रयास करें।'
+            : 'No product clearly recognized — hold steady and try again.'
+        );
+      }
+    } catch (err: unknown) {
+      setScannerStatus(err instanceof Error ? err.message : 'AI scan unavailable.');
+    } finally {
+      setAiReadingFrame(false);
     }
   };
 
@@ -683,6 +735,15 @@ export const SmartBillingView: React.FC = () => {
             <div className="relative aspect-video overflow-hidden rounded-xl bg-[#0D0F10] border border-[#24292E]">
               <video ref={videoRef} muted playsInline className="h-full w-full object-cover" />
               <div className="pointer-events-none absolute inset-6 border-2 border-dashed border-[#1DD3B0]/70 rounded-lg" />
+              <button
+                type="button"
+                disabled={aiReadingFrame}
+                onClick={handleSnapPosFrame}
+                className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#1DD3B0] px-3 py-1.5 text-xs font-bold text-[#0D0F10] hover:bg-[#17BE9E] disabled:opacity-60 cursor-pointer"
+              >
+                {aiReadingFrame ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                <span>{language === 'hi' ? 'AI से स्कैन करें' : 'Snap & AI Read'}</span>
+              </button>
             </div>
             <p className="text-xs text-[#9AA3AE]">{scannerStatus}</p>
 

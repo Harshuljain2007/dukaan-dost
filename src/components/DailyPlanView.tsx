@@ -10,6 +10,7 @@ import {
   Package,
   PackagePlus,
   Plus,
+  ScanBarcode,
   ShoppingBag,
   Tag,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { ItemCategory } from '../types/shop';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AnimatedTooltip, MagneticButton, TiltCard } from './MotionPrimitives';
 import { ProductBadge } from './ProductBadge';
+import { ScanStockModal } from './ScanStockModal';
 
 const DONUT_COLORS = ['#1DD3B0', '#5372FF', '#FFB830', '#FF5C8D'];
 
@@ -50,6 +52,7 @@ export const DailyPlanView: React.FC = () => {
   const [hoveredSliceIdx, setHoveredSliceIdx] = useState<number | null>(null);
   const [eveningDismissedId, setEveningDismissedId] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
 
   const activeItems = useMemo(() => items.filter((it) => it.status === 'active'), [items]);
 
@@ -684,6 +687,15 @@ export const DailyPlanView: React.FC = () => {
 
               <MagneticButton
                 type="button"
+                onClick={() => setScanModalOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1DD3B0] px-3.5 text-xs font-bold text-[#0D0F10] hover:bg-[#17BE9E] hover:shadow-[0_0_16px_rgba(29,211,176,0.35)] transition-all cursor-pointer whitespace-nowrap"
+              >
+                <ScanBarcode className="h-3.5 w-3.5" />
+                <span>{language === 'hi' ? 'स्कैन स्टॉक' : 'Scan Stock'}</span>
+              </MagneticButton>
+
+              <MagneticButton
+                type="button"
                 onClick={() => setActiveTab('chat')}
                 className="group inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0097B2] px-3.5 text-xs font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_18px_rgba(0,151,178,0.4)] transition-all cursor-pointer whitespace-nowrap"
               >
@@ -1013,10 +1025,14 @@ export const DailyPlanView: React.FC = () => {
                             {tx.source === 'voice'
                               ? 'Hindi Voice'
                               : tx.source === 'bill_ocr'
-                                ? 'Bill OCR'
-                                : tx.source === 'manual'
-                                  ? 'Manual Entry'
-                                  : 'Quick Tap'}
+                                ? 'Scan / Bill OCR'
+                                : tx.source === 'pos_billing'
+                                  ? 'POS Bill'
+                                  : tx.source === 'offline_sync'
+                                    ? 'Offline Sync'
+                                    : tx.source === 'manual'
+                                      ? 'Manual Entry'
+                                      : 'Quick Tap'}
                             {tx.localTime ? ` · ${tx.localTime}` : ''}
                           </p>
                         </div>
@@ -1038,6 +1054,8 @@ export const DailyPlanView: React.FC = () => {
           </div>
         </section>
       </div>
+
+      <ScanStockModal open={scanModalOpen} onClose={() => setScanModalOpen(false)} />
     </div>
   );
 };

@@ -3,10 +3,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
   ChevronUp,
+  Download,
   Layers,
   Minus,
   PackagePlus,
+  Pencil,
   Plus,
+  ScanBarcode,
   Tag,
   Trash2,
   X,
@@ -22,10 +25,11 @@ import {
   SHELF_LIFE_TABLE,
 } from '../data/shelfLife';
 import { getNormalizedBatches } from '../lib/analytics';
-import { ItemCategory } from '../types/shop';
+import { InventoryItem, ItemCategory } from '../types/shop';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
 import { ProductBadge } from './ProductBadge';
+import { ScanStockModal } from './ScanStockModal';
 
 const CATEGORY_OPTIONS: { id: 'all' | ItemCategory; labelEn: string; labelHi: string }[] = [
   { id: 'all', labelEn: 'All Categories', labelHi: 'सभी कैटेगरी' },
@@ -46,6 +50,7 @@ export const StockLedgerView: React.FC = () => {
     virtualTodayIso,
     isLoadingData,
     addOrRestockItem,
+    updateInventoryItem,
     recordSale,
     applyItemDiscount,
     deleteInventoryItem,
@@ -58,15 +63,19 @@ export const StockLedgerView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | '3d' | '7d' | '15d' | 'low'>('all');
   const [expandedBatchesId, setExpandedBatchesId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
 
   const [formName, setFormName] = useState('');
   const [formQty, setFormQty] = useState('10');
   const [formUnit, setFormUnit] = useState('');
   const [formPrice, setFormPrice] = useState('');
+  const [formCostPrice, setFormCostPrice] = useState('');
   const [formBarcode, setFormBarcode] = useState('');
   const [formGstRate, setFormGstRate] = useState('5');
   const [formCategory, setFormCategory] = useState<ItemCategory>('dairy');
   const [formExpiryIso, setFormExpiryIso] = useState('');
+  const [formDiscount, setFormDiscount] = useState('0');
   const [submitting, setSubmitting] = useState(false);
 
   const tierCounts = useMemo(
@@ -120,15 +129,82 @@ export const StockLedgerView: React.FC = () => {
   }, [items, globalSearch, categoryFilter, statusFilter, virtualTodayIso]);
 
   const handleOpenAddModal = () => {
+    setEditingItem(null);
     setFormName('');
     setFormQty('10');
     setFormUnit('');
     setFormPrice('');
+    setFormCostPrice('');
     setFormBarcode('');
     setFormGstRate('5');
     setFormCategory('dairy');
     setFormExpiryIso('');
+    setFormDiscount('0');
     setModalOpen(true);
+  };
+
+  const handleOpenEditModal = (item: InventoryItem) => {
+    setEditingItem(item);
+    setFormName(item.name);
+    setFormQty(String(item.quantity));
+    setFormUnit(item.unit);
+    setFormPrice(String(item.unitPrice));
+    setFormCostPrice(String(item.costPrice || Math.max(1, Math.round(item.unitPrice * 0.84))));
+    setFormBarcode(item.barcode || '');
+    setFormGstRate(String(item.gstRate ?? 5));
+    setFormCategory(item.category);
+    setFormExpiryIso(item.expiryDateIso);
+    setFormDiscount(String(item.discountPercent || 0));
+    setModalOpen(true);
+  };
+
+  const handleExportCsv = () => {
+    const csvCell = (val: string | number) => {
+      const str = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = [
+      'Name',
+      'Category',
+      'Barcode',
+      'Quantity',
+      'Unit',
+      'MRP (INR)',
+      'Cost (INR)',
+      'GST %',
+      'Discount %',
+      'Earliest FEFO Expiry',
+      'FEFO Batches',
+    ];
+    const rows = filteredItems.map((it) => [
+      it.name,
+      it.category,
+      it.barcode || '',
+      it.quantity,
+      it.unit,
+      it.unitPrice,
+      it.costPrice ?? Math.round(it.unitPrice * 0.84),
+      it.gstRate ?? 0,
+      it.discountPercent || 0,
+      it.expiryDateIso,
+      getNormalizedBatches(it).length,
+    ]);
+    const csvContent = [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `dukaan-dost-stock-${getTodayIso(0)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast(
+      language === 'hi'
+        ? `${filteredItems.length} आइटम CSV में डाउनलोड हुए।`
+        : `Exported ${filteredItems.length} stock items to CSV.`
+    );
   };
 
   const handleSubmitItem = async (e: React.FormEvent) => {
@@ -136,22 +212,38 @@ export const StockLedgerView: React.FC = () => {
     if (!formName.trim() || submitting) return;
     setSubmitting(true);
     try {
-      const added = await addOrRestockItem({
-        name: formName.trim(),
-        category: autoShelfPreview?.category || formCategory,
-        quantity: Math.max(1, Number(formQty) || 1),
-        unit: formUnit.trim() || autoShelfPreview?.unit || 'pkts',
-        unitPrice: Number(formPrice) > 0 ? Number(formPrice) : autoShelfPreview?.unitPrice,
-        barcode: formBarcode.trim() || undefined,
-        gstRate: Number(formGstRate) || 0,
-        explicitExpiryIso: formExpiryIso.trim() || undefined,
-        source: 'manual',
-      });
-      showToast(
-        language === 'hi'
-          ? `${added.name} स्टॉक में जुड़ा (FEFO एक्सपायरी ${formatShortDate(added.expiryDateIso)})।`
-          : `Saved ${added.name} (FEFO Exp ${formatShortDate(added.expiryDateIso)}).`
-      );
+      if (editingItem) {
+        await updateInventoryItem(editingItem.id, {
+          name: formName.trim(),
+          category: formCategory,
+          quantity: Math.max(0, Number(formQty) || 0),
+          unit: formUnit.trim() || editingItem.unit,
+          unitPrice: Number(formPrice) > 0 ? Number(formPrice) : editingItem.unitPrice,
+          costPrice: Number(formCostPrice) > 0 ? Number(formCostPrice) : undefined,
+          barcode: formBarcode.trim(),
+          gstRate: Number(formGstRate) || 0,
+          expiryDateIso: formExpiryIso.trim() || editingItem.expiryDateIso,
+          discountPercent: Math.max(0, Math.min(70, Number(formDiscount) || 0)),
+        });
+      } else {
+        const added = await addOrRestockItem({
+          name: formName.trim(),
+          category: autoShelfPreview?.category || formCategory,
+          quantity: Math.max(1, Number(formQty) || 1),
+          unit: formUnit.trim() || autoShelfPreview?.unit || 'pkts',
+          unitPrice: Number(formPrice) > 0 ? Number(formPrice) : autoShelfPreview?.unitPrice,
+          costPrice: Number(formCostPrice) > 0 ? Number(formCostPrice) : undefined,
+          barcode: formBarcode.trim() || undefined,
+          gstRate: Number(formGstRate) || 0,
+          explicitExpiryIso: formExpiryIso.trim() || undefined,
+          source: 'manual',
+        });
+        showToast(
+          language === 'hi'
+            ? `${added.name} स्टॉक में जुड़ा (FEFO एक्सपायरी ${formatShortDate(added.expiryDateIso)})।`
+            : `Saved ${added.name} (FEFO Exp ${formatShortDate(added.expiryDateIso)}).`
+        );
+      }
       setModalOpen(false);
     } finally {
       setSubmitting(false);
@@ -262,7 +354,7 @@ export const StockLedgerView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {items.length === 0 && (
               <button
                 type="button"
@@ -273,6 +365,26 @@ export const StockLedgerView: React.FC = () => {
                 <span>{copy.loadSampleStock}</span>
               </button>
             )}
+            {filteredItems.length > 0 && (
+              <AnimatedTooltip label="Download Stock Ledger CSV" side="top">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#282E38] bg-white dark:bg-[#191D22] px-3 text-xs font-semibold text-[#475569] dark:text-[#C4CBD6] hover:border-[#0097B2] hover:text-[#0097B2] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">CSV</span>
+                </button>
+              </AnimatedTooltip>
+            )}
+            <MagneticButton
+              type="button"
+              onClick={() => setScanModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1DD3B0] px-3.5 text-xs font-bold text-[#0D0F10] hover:bg-[#17BE9E] hover:shadow-[0_0_18px_rgba(29,211,176,0.35)] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <ScanBarcode className="h-4 w-4" />
+              <span>{language === 'hi' ? 'स्कैन से जोड़ें' : 'Scan Stock'}</span>
+            </MagneticButton>
             <MagneticButton
               type="button"
               onClick={handleOpenAddModal}
@@ -307,9 +419,21 @@ export const StockLedgerView: React.FC = () => {
             </p>
             <p className="mt-1.5 text-xs text-[#64748B] dark:text-[#8E96A4]">
               {items.length === 0
-                ? 'Add an item manually, speak in Voice Chat, or load sample kirana stock.'
+                ? 'Scan a product barcode, add an item manually, speak in Voice Chat, or load sample kirana stock.'
                 : 'Try clearing the top search bar or switching category.'}
             </p>
+            {items.length === 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setScanModalOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1DD3B0] px-4 text-xs font-bold text-[#0D0F10] hover:bg-[#17BE9E] cursor-pointer"
+                >
+                  <ScanBarcode className="h-4 w-4" />
+                  <span>{language === 'hi' ? 'बारकोड / पैकेट स्कैन करें' : 'Scan First Product'}</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -474,6 +598,18 @@ export const StockLedgerView: React.FC = () => {
                                 <span>5</span>
                               </motion.button>
                             </AnimatedTooltip>
+                            <AnimatedTooltip label={`Edit ${item.name}`} side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.08 }}
+                                whileTap={{ scale: 0.92 }}
+                                onClick={() => handleOpenEditModal(item)}
+                                aria-label={`Edit ${item.name}`}
+                                className="inline-flex items-center justify-center rounded-md p-1.5 text-[#64748B] dark:text-[#8E96A4] hover:text-[#0097B2] hover:bg-[#0097B2]/10 transition-colors cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </motion.button>
+                            </AnimatedTooltip>
                             <AnimatedTooltip label={`Remove ${item.name}`} side="top">
                               <motion.button
                                 type="button"
@@ -595,14 +731,24 @@ export const StockLedgerView: React.FC = () => {
                           <span>Restock 5</span>
                         </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteInventoryItem(item.id)}
-                        aria-label={`Delete ${item.name}`}
-                        className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-[#64748B] hover:text-[#F04452] cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(item)}
+                          aria-label={`Edit ${item.name}`}
+                          className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-[#64748B] hover:text-[#0097B2] cursor-pointer"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteInventoryItem(item.id)}
+                          aria-label={`Delete ${item.name}`}
+                          className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-[#64748B] hover:text-[#F04452] cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -633,7 +779,13 @@ export const StockLedgerView: React.FC = () => {
             >
               <div className="flex items-center justify-between pb-4 border-b border-[#E2E8F0] dark:border-[#23272E]">
                 <h2 className="font-display text-lg font-bold text-[#111418] dark:text-white">
-                  {language === 'hi' ? 'नया स्टॉक आइटम जोड़ें' : 'Add Stock Item'}
+                  {editingItem
+                    ? language === 'hi'
+                      ? 'स्टॉक आइटम एडिट करें'
+                      : 'Edit Stock Item'
+                    : language === 'hi'
+                      ? 'नया स्टॉक आइटम जोड़ें'
+                      : 'Add Stock Item'}
                 </h2>
                 <button
                   type="button"
@@ -769,39 +921,100 @@ export const StockLedgerView: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
-                    Expiry Date (Optional — leave blank for auto shelf-life)
-                  </label>
-                  <input
-                    type="date"
-                    value={formExpiryIso}
-                    onChange={(e) => setFormExpiryIso(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      Cost Price (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99999}
+                      value={formCostPrice}
+                      onChange={(e) => setFormCostPrice(e.target.value)}
+                      placeholder={String(Math.round((Number(formPrice) || autoShelfPreview?.unitPrice || 40) * 0.84))}
+                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      {editingItem ? 'Discount (%)' : 'Expiry Date (Auto if blank)'}
+                    </label>
+                    {editingItem ? (
+                      <input
+                        type="number"
+                        min={0}
+                        max={70}
+                        value={formDiscount}
+                        onChange={(e) => setFormDiscount(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
+                      />
+                    ) : (
+                      <input
+                        type="date"
+                        value={formExpiryIso}
+                        onChange={(e) => setFormExpiryIso(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-xs text-[#111418] dark:text-white"
+                      />
+                    )}
+                  </div>
                 </div>
 
-                <div className="pt-2 flex items-center justify-end gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setModalOpen(false)}
-                    className="min-h-[40px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-white dark:bg-[#1E222A] px-4 py-2 text-sm font-medium text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <MagneticButton
-                    type="submit"
-                    disabled={submitting}
-                    className="min-h-[40px] rounded-lg bg-[#0097B2] px-5 py-2 text-sm font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_16px_rgba(0,151,178,0.4)] disabled:opacity-50 transition-all cursor-pointer"
-                  >
-                    {submitting ? 'Saving…' : 'Save Item'}
-                  </MagneticButton>
+                {editingItem && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      Expiry Date (FEFO)
+                    </label>
+                    <input
+                      type="date"
+                      value={formExpiryIso}
+                      onChange={(e) => setFormExpiryIso(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
+                    />
+                  </div>
+                )}
+
+                <div className="pt-2 flex items-center justify-between gap-2.5">
+                  {!editingItem ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalOpen(false);
+                        setScanModalOpen(true);
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1DD3B0]/50 bg-[#1DD3B0]/10 px-3 py-2 text-xs font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0]/20 cursor-pointer"
+                    >
+                      <ScanBarcode className="h-3.5 w-3.5" />
+                      <span>Use Scanner</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(false)}
+                      className="min-h-[40px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-white dark:bg-[#1E222A] px-4 py-2 text-sm font-medium text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <MagneticButton
+                      type="submit"
+                      disabled={submitting}
+                      className="min-h-[40px] rounded-lg bg-[#0097B2] px-5 py-2 text-sm font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_16px_rgba(0,151,178,0.4)] disabled:opacity-50 transition-all cursor-pointer"
+                    >
+                      {submitting ? 'Saving…' : editingItem ? 'Update Item' : 'Save Item'}
+                    </MagneticButton>
+                  </div>
                 </div>
               </form>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
+
+      {/* Dedicated Live Barcode & AI Pack Scanner Modal */}
+      <ScanStockModal open={scanModalOpen} onClose={() => setScanModalOpen(false)} />
     </div>
   );
 };

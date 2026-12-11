@@ -87,10 +87,12 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
         const nameLow = it.name.toLowerCase();
         const localLow = (it.localName || '').toLowerCase();
         const catLow = it.category.toLowerCase();
+        const barcodeLow = (it.barcode || '').toLowerCase();
         return (
           nameLow.includes(q) ||
           localLow.includes(q) ||
           catLow.includes(q) ||
+          barcodeLow.includes(q) ||
           aliasMatchedCanonicals.has(nameLow)
         );
       })

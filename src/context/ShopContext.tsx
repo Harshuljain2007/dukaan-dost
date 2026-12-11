@@ -152,6 +152,21 @@ interface ShopContextValue {
   }) => Promise<InventoryItem>;
   recordSale: (itemId: string, qty: number, source?: TransactionSource) => Promise<void>;
   applyItemDiscount: (itemId: string, discountPercent: number) => Promise<void>;
+  updateInventoryItem: (
+    itemId: string,
+    patch: {
+      name?: string;
+      category?: ItemCategory;
+      quantity?: number;
+      unit?: string;
+      unitPrice?: number;
+      costPrice?: number;
+      gstRate?: number;
+      barcode?: string;
+      expiryDateIso?: string;
+      discountPercent?: number;
+    }
+  ) => Promise<void>;
   deleteInventoryItem: (itemId: string) => Promise<void>;
   processVoiceOrTextEntry: (
     rawText: string,
@@ -1137,6 +1152,143 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
     },
     [items, uid, logTransaction, recordAudit, language, showToast]
+  );
+
+  const updateInventoryItem = useCallback(
+    async (
+      itemId: string,
+      patch: {
+        name?: string;
+        category?: ItemCategory;
+        quantity?: number;
+        unit?: string;
+        unitPrice?: number;
+        costPrice?: number;
+        gstRate?: number;
+        barcode?: string;
+        expiryDateIso?: string;
+        discountPercent?: number;
+      }
+    ) => {
+      const target = items.find((it) => it.id === itemId);
+      if (!target) return;
+
+      const nextName = patch.name
+        ? sanitizeString(patch.name, BLUEPRINT_LIMITS.itemNameMaxLen, target.name)
+        : target.name;
+      const nextCategory = patch.category ? normalizeCategory(patch.category) : target.category;
+      const nextQty =
+        typeof patch.quantity === 'number'
+          ? Math.max(0, Math.min(99999, Math.round(patch.quantity)))
+          : target.quantity;
+      const nextUnit = patch.unit
+        ? sanitizeString(patch.unit, BLUEPRINT_LIMITS.unitMaxLen, target.unit)
+        : target.unit;
+      const nextPrice =
+        typeof patch.unitPrice === 'number' && patch.unitPrice > 0
+          ? Math.round(patch.unitPrice)
+          : target.unitPrice;
+      const nextCost =
+        typeof patch.costPrice === 'number' && patch.costPrice > 0
+          ? Math.round(patch.costPrice)
+          : target.costPrice ?? Math.max(1, Math.round(nextPrice * 0.84));
+      const nextGst =
+        typeof patch.gstRate === 'number' && [0, 5, 12, 18].includes(patch.gstRate)
+          ? patch.gstRate
+          : target.gstRate ?? defaultGstRate(nextCategory);
+      const nextBarcode =
+        typeof patch.barcode === 'string'
+          ? sanitizeString(patch.barcode, 40, '')
+          : target.barcode || '';
+      const nextExpiry =
+        patch.expiryDateIso && /^\d{4}-\d{2}-\d{2}$/.test(patch.expiryDateIso)
+          ? patch.expiryDateIso
+          : target.expiryDateIso;
+      const nextDiscount =
+        typeof patch.discountPercent === 'number'
+          ? Math.max(0, Math.min(70, Math.round(patch.discountPercent)))
+          : target.discountPercent;
+
+      // Keep FEFO batches synchronized when quantity or expiry date changes
+      let nextBatches = target.batches;
+      if (nextQty !== target.quantity || nextExpiry !== target.expiryDateIso) {
+        nextBatches =
+          nextQty > 0
+            ? [
+                {
+                  batchId: `b_adj_${Date.now().toString(36).slice(-4)}`,
+                  quantity: nextQty,
+                  addedAtIso: target.addedAtIso || getTodayIso(0),
+                  expiryDateIso: nextExpiry,
+                  costPrice: nextCost,
+                },
+              ]
+            : [];
+      }
+
+      const updated: InventoryItem = {
+        ...target,
+        name: nextName,
+        category: nextCategory,
+        quantity: nextQty,
+        unit: nextUnit,
+        unitPrice: nextPrice,
+        costPrice: nextCost,
+        gstRate: nextGst,
+        barcode: nextBarcode || undefined,
+        expiryDateIso: nextExpiry,
+        discountPercent: nextDiscount,
+        batches: nextBatches,
+      };
+
+      if (!uid || !navigator.onLine) {
+        if (!uid) setDemoItems((prev) => prev.map((it) => (it.id === itemId ? updated : it)));
+        else setCloudItems((prev) => prev.map((it) => (it.id === itemId ? updated : it)));
+      } else {
+        try {
+          await updateDoc(doc(db, 'users', uid, 'items', itemId), {
+            name: nextName,
+            category: nextCategory,
+            quantity: nextQty,
+            unit: nextUnit,
+            unitPrice: nextPrice,
+            costPrice: nextCost,
+            gstRate: nextGst,
+            ...(nextBarcode ? { barcode: nextBarcode } : {}),
+            expiryDateIso: nextExpiry,
+            discountPercent: nextDiscount,
+            ...(nextBatches ? { batches: nextBatches } : {}),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/items/${itemId}`);
+        }
+      }
+
+      const qtyDelta = nextQty - target.quantity;
+      const suspiciousAdjustment = Math.abs(qtyDelta) >= Math.max(10, Math.round(target.quantity * 0.5));
+      await recordAudit({
+        itemId: target.id,
+        itemName: nextName,
+        eventType: suspiciousAdjustment
+          ? 'anomaly_flag'
+          : qtyDelta < 0
+            ? 'stock_sale'
+            : 'stock_add',
+        deltaQty: qtyDelta,
+        previousQty: target.quantity,
+        newQty: nextQty,
+        severity: suspiciousAdjustment ? 'warning' : 'info',
+        reason: `Edited SKU details (MRP ₹${nextPrice}, Qty ${target.quantity}→${nextQty}, Exp ${formatShortDate(nextExpiry)})`,
+      });
+
+      showToast(
+        language === 'hi'
+          ? `${nextName} अपडेट हो गया।`
+          : `Updated ${nextName} in stock ledger.`
+      );
+    },
+    [items, uid, recordAudit, language, showToast]
   );
 
   const deleteInventoryItem = useCallback(
@@ -2476,6 +2628,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addOrRestockItem,
     recordSale,
     applyItemDiscount,
+    updateInventoryItem,
     deleteInventoryItem,
     processVoiceOrTextEntry,
     processSupplierBillImage,
