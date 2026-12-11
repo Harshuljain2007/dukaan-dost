@@ -1,0 +1,978 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from '../lib/firebase';
+import {
+  AssistantMessage,
+  BLUEPRINT_LIMITS,
+  createSafeDocId,
+  InventoryItem,
+  ItemCategory,
+  MessageInputMode,
+  normalizeCategory,
+  ParsedBillResponse,
+  ParsedEntryResponse,
+  sanitizeString,
+  ShopLanguage,
+  ShopProfile,
+  ShopTransaction,
+  TransactionSource,
+} from '../types/shop';
+import {
+  addDaysIso,
+  buildStarterDemoItems,
+  buildStarterTransactions,
+  computeDailyActions,
+  formatShortDate,
+  getTodayIso,
+  lookupShelfLife,
+} from '../data/shelfLife';
+
+export type ActiveTab = 'overview' | 'plan' | 'chat' | 'stock';
+
+interface ShopContextValue {
+  user: User | null;
+  authReady: boolean;
+  profile: ShopProfile | null;
+  isDemoMode: boolean;
+  isLoadingData: boolean;
+  language: ShopLanguage;
+  setLanguage: (lang: ShopLanguage) => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+  activeTab: ActiveTab;
+  setActiveTab: (tab: ActiveTab) => void;
+  dayOffset: number;
+  setDayOffset: (days: number) => void;
+  virtualTodayIso: string;
+  items: InventoryItem[];
+  transactions: ShopTransaction[];
+  messages: AssistantMessage[];
+  dailyActions: ReturnType<typeof computeDailyActions>;
+  authError: string | null;
+  clearAuthError: () => void;
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+  loginWithGoogle: () => Promise<void>;
+  logout: () => Promise<void>;
+  updateShopName: (shopName: string) => Promise<void>;
+  seedStarterStock: () => Promise<void>;
+  addOrRestockItem: (input: {
+    name: string;
+    localName?: string;
+    category?: ItemCategory;
+    quantity: number;
+    unit?: string;
+    unitPrice?: number;
+    avgDailySales?: number;
+    explicitExpiryIso?: string;
+    source?: TransactionSource;
+  }) => Promise<InventoryItem>;
+  recordSale: (itemId: string, qty: number, source?: TransactionSource) => Promise<void>;
+  applyItemDiscount: (itemId: string, discountPercent: number) => Promise<void>;
+  deleteInventoryItem: (itemId: string) => Promise<void>;
+  processVoiceOrTextEntry: (
+    rawText: string,
+    inputMode: 'voice' | 'text'
+  ) => Promise<{ ok: boolean; error?: string }>;
+  processSupplierBillImage: (
+    imageBase64: string,
+    mimeType: string,
+    label?: string
+  ) => Promise<{ ok: boolean; error?: string; itemCount?: number }>;
+}
+
+const ShopContext = createContext<ShopContextValue | null>(null);
+
+function extractTimestampMs(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts === 'object' && ts !== null && 'toMillis' in ts) {
+    const fn = (ts as { toMillis?: () => number }).toMillis;
+    if (typeof fn === 'function') return fn();
+  }
+  return 0;
+}
+
+function buildInitialDemoMessages(ownerId: string): AssistantMessage[] {
+  return [
+    {
+      id: 'msg_welcome_1',
+      ownerId,
+      role: 'assistant',
+      text: 'Namaste! Bolkar ya supplier bill ki photo bhejkar apna stock update karein. Example: "15 Amul dahi, 10 bread aaye" ya "2 dahi bika".',
+      inputMode: 'action',
+      summaryNote: 'Auto shelf-life active for 24+ Indian kirana & dairy items',
+      localTime: '08:00 AM',
+    },
+  ];
+}
+
+export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profile, setProfile] = useState<ShopProfile | null>(null);
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [language, setLanguageState] = useState<ShopLanguage>('en');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window !== 'undefined') {
+      return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    }
+    return 'light';
+  });
+  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [dayOffset, setDayOffset] = useState(0);
+
+  // Local demo state (used seamlessly when not signed in)
+  const [demoItems, setDemoItems] = useState<InventoryItem[]>(() =>
+    buildStarterDemoItems('demo_shop', getTodayIso(0))
+  );
+  const [demoTransactions, setDemoTransactions] = useState<ShopTransaction[]>(() =>
+    buildStarterTransactions('demo_shop')
+  );
+  const [demoMessages, setDemoMessages] = useState<AssistantMessage[]>(() =>
+    buildInitialDemoMessages('demo_shop')
+  );
+
+  // Live Firestore synced state (used when signed in)
+  const [cloudItems, setCloudItems] = useState<InventoryItem[]>([]);
+  const [cloudTransactions, setCloudTransactions] = useState<ShopTransaction[]>([]);
+  const [cloudMessages, setCloudMessages] = useState<AssistantMessage[]>([]);
+
+  const isDemoMode = !user;
+  const virtualTodayIso = useMemo(() => getTodayIso(dayOffset), [dayOffset]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      try {
+        localStorage.setItem('dukaan-dost-theme', next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const setLanguage = useCallback(
+    (lang: ShopLanguage) => {
+      setLanguageState(lang);
+      if (user?.uid && profile) {
+        const profileRef = doc(db, 'users', user.uid);
+        updateDoc(profileRef, {
+          preferredLanguage: lang,
+          updatedAt: serverTimestamp(),
+        }).catch((error) => {
+          console.error('Failed to persist language preference:', error);
+        });
+      }
+    },
+    [user?.uid, profile]
+  );
+
+  // Auth listener & profile bootstrap
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setProfile(null);
+        setCloudItems([]);
+        setCloudTransactions([]);
+        setCloudMessages([]);
+        return;
+      }
+
+      setIsLoadingData(true);
+      const profilePath = `users/${nextUser.uid}`;
+      try {
+        const profileRef = doc(db, 'users', nextUser.uid);
+        const snap = await getDoc(profileRef);
+        if (snap.exists()) {
+          const data = snap.data() as ShopProfile;
+          setProfile(data);
+          if (data.preferredLanguage === 'en' || data.preferredLanguage === 'hi') {
+            setLanguageState(data.preferredLanguage);
+          }
+        } else {
+          const ownerName = sanitizeString(
+            nextUser.displayName || 'Shop Owner',
+            BLUEPRINT_LIMITS.ownerNameMaxLen,
+            'Shop Owner'
+          );
+          const firstName = ownerName.split(' ')[0] || 'My';
+          const newProfile: ShopProfile = {
+            uid: nextUser.uid,
+            shopName: sanitizeString(
+              `${firstName}'s Kirana Store`,
+              BLUEPRINT_LIMITS.shopNameMaxLen,
+              'My Kirana Store'
+            ),
+            ownerName,
+            preferredLanguage: language,
+            hasSeededDemo: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(profileRef, newProfile);
+          setProfile(newProfile);
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, profilePath);
+      } finally {
+        setIsLoadingData(false);
+      }
+    });
+
+    return () => unsub();
+  }, []);
+
+  // Real-time Firestore listeners (strictly gated on authReady && user?.uid && profile)
+  const uid = user?.uid ?? null;
+  const profileReady = Boolean(profile && profile.uid === uid);
+
+  useEffect(() => {
+    if (!authReady || !uid || !profileReady) return;
+
+    const itemsPath = `users/${uid}/items`;
+    const txPath = `users/${uid}/transactions`;
+    const msgPath = `users/${uid}/messages`;
+
+    const itemsQuery = query(
+      collection(db, itemsPath),
+      where('ownerId', '==', uid),
+      limit(60)
+    );
+    const txQuery = query(
+      collection(db, txPath),
+      where('ownerId', '==', uid),
+      limit(50)
+    );
+    const msgQuery = query(
+      collection(db, msgPath),
+      where('ownerId', '==', uid),
+      limit(40)
+    );
+
+    const unsubItems = onSnapshot(
+      itemsQuery,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({
+          ...(d.data() as Omit<InventoryItem, 'id'>),
+          id: d.id,
+        }));
+        list.sort((a, b) => a.expiryDateIso.localeCompare(b.expiryDateIso));
+        setCloudItems(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, itemsPath)
+    );
+
+    const unsubTx = onSnapshot(
+      txQuery,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => {
+          const data = d.data() as Omit<ShopTransaction, 'id'>;
+          const ms = extractTimestampMs(data.createdAt);
+          return {
+            ...data,
+            id: d.id,
+            localTime: ms
+              ? new Date(ms).toLocaleTimeString('en-IN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'Just now',
+          };
+        });
+        list.sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+        setCloudTransactions(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, txPath)
+    );
+
+    const unsubMsgs = onSnapshot(
+      msgQuery,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => {
+          const data = d.data() as Omit<AssistantMessage, 'id'>;
+          const ms = extractTimestampMs(data.createdAt);
+          return {
+            ...data,
+            id: d.id,
+            localTime: ms
+              ? new Date(ms).toLocaleTimeString('en-IN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'Just now',
+          };
+        });
+        list.sort((a, b) => extractTimestampMs(a.createdAt) - extractTimestampMs(b.createdAt));
+        setCloudMessages(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, msgPath)
+    );
+
+    return () => {
+      unsubItems();
+      unsubTx();
+      unsubMsgs();
+    };
+  }, [authReady, uid, profileReady]);
+
+  const items = isDemoMode ? demoItems : cloudItems;
+  const transactions = isDemoMode ? demoTransactions : cloudTransactions;
+  const messages = isDemoMode
+    ? demoMessages
+    : cloudMessages.length > 0
+      ? cloudMessages
+      : buildInitialDemoMessages(uid || 'shop');
+
+  const dailyActions = useMemo(
+    () => computeDailyActions(items, virtualTodayIso),
+    [items, virtualTodayIso]
+  );
+
+  const loginWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+      setActiveTab('plan');
+      showToast(language === 'hi' ? 'Google से साइन इन हो गया!' : 'Signed in with Google. Live sync active.');
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Sign-in could not be completed.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError(msg);
+      }
+    }
+  }, [language, showToast]);
+
+  const logout = useCallback(async () => {
+    await signOutUser();
+    setActiveTab('overview');
+    showToast(language === 'hi' ? 'साइन आउट हो गया।' : 'Signed out.');
+  }, [language, showToast]);
+
+  const updateShopName = useCallback(
+    async (rawName: string) => {
+      const cleanName = sanitizeString(rawName, BLUEPRINT_LIMITS.shopNameMaxLen, 'My Kirana Store');
+      if (!uid) return;
+      const path = `users/${uid}`;
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          shopName: cleanName,
+          updatedAt: serverTimestamp(),
+        });
+        setProfile((prev) => (prev ? { ...prev, shopName: cleanName } : prev));
+        showToast(language === 'hi' ? 'दुकान का नाम अपडेट हुआ।' : 'Shop name updated.');
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [uid, language, showToast]
+  );
+
+  const appendMessage = useCallback(
+    async (role: 'user' | 'assistant', text: string, inputMode: MessageInputMode, summaryNote = '') => {
+      const cleanText = sanitizeString(text, BLUEPRINT_LIMITS.messageTextMaxLen, 'Update');
+      const cleanSummary = sanitizeString(summaryNote, BLUEPRINT_LIMITS.summaryNoteMaxLen, '');
+      const msgId = createSafeDocId('msg');
+      const nowTime = new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      if (!uid) {
+        setDemoMessages((prev) => [
+          ...prev,
+          {
+            id: msgId,
+            ownerId: 'demo_shop',
+            role,
+            text: cleanText,
+            inputMode,
+            summaryNote: cleanSummary,
+            localTime: nowTime,
+          },
+        ]);
+        return;
+      }
+
+      const msgPath = `users/${uid}/messages/${msgId}`;
+      try {
+        await setDoc(doc(db, 'users', uid, 'messages', msgId), {
+          ownerId: uid,
+          role,
+          text: cleanText,
+          inputMode,
+          summaryNote: cleanSummary,
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, msgPath);
+      }
+    },
+    [uid]
+  );
+
+  const logTransaction = useCallback(
+    async (tx: {
+      itemId: string;
+      itemName: string;
+      type: 'purchase' | 'sale' | 'discount';
+      quantity: number;
+      unitPrice: number;
+      totalAmount: number;
+      source: TransactionSource;
+    }) => {
+      const txId = createSafeDocId('tx');
+      const nowTime = new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const safeItemName = sanitizeString(tx.itemName, BLUEPRINT_LIMITS.itemNameMaxLen, 'Item');
+
+      if (!uid) {
+        setDemoTransactions((prev) => [
+          {
+            id: txId,
+            ownerId: 'demo_shop',
+            itemId: tx.itemId,
+            itemName: safeItemName,
+            type: tx.type,
+            quantity: Math.max(0, tx.quantity),
+            unitPrice: Math.max(0, tx.unitPrice),
+            totalAmount: Math.max(0, Math.round(tx.totalAmount)),
+            source: tx.source,
+            localTime: nowTime,
+          },
+          ...prev,
+        ]);
+        return;
+      }
+
+      const txPath = `users/${uid}/transactions/${txId}`;
+      try {
+        await setDoc(doc(db, 'users', uid, 'transactions', txId), {
+          ownerId: uid,
+          itemId: tx.itemId,
+          itemName: safeItemName,
+          type: tx.type,
+          quantity: Math.max(0, tx.quantity),
+          unitPrice: Math.max(0, tx.unitPrice),
+          totalAmount: Math.max(0, Math.round(tx.totalAmount)),
+          source: tx.source,
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, txPath);
+      }
+    },
+    [uid]
+  );
+
+  const seedStarterStock = useCallback(async () => {
+    const today = getTodayIso(0);
+    if (!uid) {
+      setDemoItems(buildStarterDemoItems('demo_shop', today));
+      setDemoTransactions(buildStarterTransactions('demo_shop'));
+      showToast(language === 'hi' ? 'सैंपल स्टॉक रीसेट हो गया।' : 'Sample kirana stock refreshed.');
+      return;
+    }
+
+    const starterItems = buildStarterDemoItems(uid, today);
+    const batch = writeBatch(db);
+    for (const item of starterItems) {
+      const { id, ...fields } = item;
+      const ref = doc(db, 'users', uid, 'items', id);
+      batch.set(ref, {
+        ...fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    batch.update(doc(db, 'users', uid), {
+      hasSeededDemo: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      setProfile((prev) => (prev ? { ...prev, hasSeededDemo: true } : prev));
+      showToast(
+        language === 'hi'
+          ? '8 सैंपल किराना आइटम आपके खाते में जुड़ गए!'
+          : 'Loaded 8 starter kirana items to your synced shop.'
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
+    }
+  }, [uid, language, showToast]);
+
+  const addOrRestockItem = useCallback(
+    async (input: {
+      name: string;
+      localName?: string;
+      category?: ItemCategory;
+      quantity: number;
+      unit?: string;
+      unitPrice?: number;
+      avgDailySales?: number;
+      explicitExpiryIso?: string;
+      source?: TransactionSource;
+    }): Promise<InventoryItem> => {
+      const today = getTodayIso(0);
+      const qty = Math.max(1, Math.round(input.quantity || 1));
+      const cleanName = sanitizeString(input.name, BLUEPRINT_LIMITS.itemNameMaxLen, 'Grocery Item');
+      const fallbackCat = normalizeCategory(input.category || 'packaged');
+      const shelfInfo = lookupShelfLife(cleanName, input.localName || '', fallbackCat);
+
+      const resolvedUnit = sanitizeString(
+        input.unit || shelfInfo.unit,
+        BLUEPRINT_LIMITS.unitMaxLen,
+        shelfInfo.unit
+      );
+      const resolvedLocalName = sanitizeString(
+        input.localName || shelfInfo.localName,
+        BLUEPRINT_LIMITS.localNameMaxLen,
+        ''
+      );
+      const resolvedPrice =
+        typeof input.unitPrice === 'number' && input.unitPrice > 0
+          ? Math.round(input.unitPrice)
+          : shelfInfo.unitPrice;
+      const resolvedDailySales =
+        typeof input.avgDailySales === 'number' && input.avgDailySales > 0
+          ? input.avgDailySales
+          : shelfInfo.avgDailySales;
+
+      const validExplicitExpiry =
+        input.explicitExpiryIso && /^\d{4}-\d{2}-\d{2}$/.test(input.explicitExpiryIso)
+          ? input.explicitExpiryIso
+          : addDaysIso(today, shelfInfo.shelfLifeDays);
+
+      // Check for matching existing active item
+      const existing = items.find(
+        (it) =>
+          it.status === 'active' &&
+          (it.name.toLowerCase() === cleanName.toLowerCase() ||
+            (resolvedLocalName &&
+              it.localName.toLowerCase().includes(resolvedLocalName.toLowerCase().split('/')[0].trim())))
+      );
+
+      if (existing) {
+        const nextQty = existing.quantity + qty;
+        const updatedItem: InventoryItem = {
+          ...existing,
+          quantity: nextQty,
+          expiryDateIso: validExplicitExpiry,
+          addedAtIso: today,
+          discountPercent: 0,
+        };
+
+        if (!uid) {
+          setDemoItems((prev) => prev.map((it) => (it.id === existing.id ? updatedItem : it)));
+        } else {
+          const itemPath = `users/${uid}/items/${existing.id}`;
+          try {
+            await updateDoc(doc(db, 'users', uid, 'items', existing.id), {
+              quantity: nextQty,
+              expiryDateIso: validExplicitExpiry,
+              addedAtIso: today,
+              discountPercent: 0,
+              updatedAt: serverTimestamp(),
+            });
+          } catch (error) {
+            handleFirestoreError(error, OperationType.UPDATE, itemPath);
+          }
+        }
+
+        await logTransaction({
+          itemId: existing.id,
+          itemName: existing.name,
+          type: 'purchase',
+          quantity: qty,
+          unitPrice: existing.unitPrice,
+          totalAmount: qty * existing.unitPrice,
+          source: input.source || 'manual',
+        });
+
+        return updatedItem;
+      }
+
+      const itemId = createSafeDocId('item');
+      const newItem: InventoryItem = {
+        id: itemId,
+        ownerId: uid || 'demo_shop',
+        name: cleanName,
+        localName: resolvedLocalName,
+        category: input.category ? normalizeCategory(input.category) : shelfInfo.category,
+        quantity: qty,
+        unit: resolvedUnit,
+        unitPrice: resolvedPrice,
+        avgDailySales: resolvedDailySales,
+        shelfLifeDays: shelfInfo.shelfLifeDays,
+        addedAtIso: today,
+        expiryDateIso: validExplicitExpiry,
+        discountPercent: 0,
+        status: 'active',
+      };
+
+      if (!uid) {
+        setDemoItems((prev) => [newItem, ...prev]);
+      } else {
+        const itemPath = `users/${uid}/items/${itemId}`;
+        try {
+          const { id: _ignoreId, ...fields } = newItem;
+          await setDoc(doc(db, 'users', uid, 'items', itemId), {
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, itemPath);
+        }
+      }
+
+      await logTransaction({
+        itemId,
+        itemName: newItem.name,
+        type: 'purchase',
+        quantity: qty,
+        unitPrice: newItem.unitPrice,
+        totalAmount: qty * newItem.unitPrice,
+        source: input.source || 'manual',
+      });
+
+      return newItem;
+    },
+    [items, uid, logTransaction]
+  );
+
+  const recordSale = useCallback(
+    async (itemId: string, qty: number, source: TransactionSource = 'quick_action') => {
+      const target = items.find((it) => it.id === itemId);
+      if (!target || target.quantity <= 0) return;
+
+      const soldQty = Math.min(target.quantity, Math.max(1, Math.round(qty)));
+      const nextQty = Math.max(0, target.quantity - soldQty);
+      const effectivePrice = Math.round(
+        target.unitPrice * (1 - (target.discountPercent || 0) / 100)
+      );
+
+      if (!uid) {
+        setDemoItems((prev) =>
+          prev.map((it) => (it.id === itemId ? { ...it, quantity: nextQty } : it))
+        );
+      } else {
+        const itemPath = `users/${uid}/items/${itemId}`;
+        try {
+          await updateDoc(doc(db, 'users', uid, 'items', itemId), {
+            quantity: nextQty,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, itemPath);
+        }
+      }
+
+      await logTransaction({
+        itemId: target.id,
+        itemName: target.name,
+        type: 'sale',
+        quantity: soldQty,
+        unitPrice: effectivePrice,
+        totalAmount: soldQty * effectivePrice,
+        source,
+      });
+    },
+    [items, uid, logTransaction]
+  );
+
+  const applyItemDiscount = useCallback(
+    async (itemId: string, discountPercent: number) => {
+      const target = items.find((it) => it.id === itemId);
+      if (!target) return;
+      const bounded = Math.max(0, Math.min(70, Math.round(discountPercent)));
+
+      if (!uid) {
+        setDemoItems((prev) =>
+          prev.map((it) => (it.id === itemId ? { ...it, discountPercent: bounded } : it))
+        );
+      } else {
+        const itemPath = `users/${uid}/items/${itemId}`;
+        try {
+          await updateDoc(doc(db, 'users', uid, 'items', itemId), {
+            discountPercent: bounded,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, itemPath);
+        }
+      }
+
+      await logTransaction({
+        itemId: target.id,
+        itemName: target.name,
+        type: 'discount',
+        quantity: target.quantity,
+        unitPrice: target.unitPrice,
+        totalAmount: Math.round(target.quantity * target.unitPrice * (bounded / 100)),
+        source: 'quick_action',
+      });
+
+      showToast(
+        language === 'hi'
+          ? `${target.name} पर ${bounded}% छूट लागू हुई।`
+          : `Applied ${bounded}% front-shelf discount on ${target.name}.`
+      );
+    },
+    [items, uid, logTransaction, language, showToast]
+  );
+
+  const deleteInventoryItem = useCallback(
+    async (itemId: string) => {
+      if (!uid) {
+        setDemoItems((prev) => prev.filter((it) => it.id !== itemId));
+        showToast(language === 'hi' ? 'आइटम हटाया गया।' : 'Item removed from stock.');
+        return;
+      }
+
+      const itemPath = `users/${uid}/items/${itemId}`;
+      try {
+        await deleteDoc(doc(db, 'users', uid, 'items', itemId));
+        showToast(language === 'hi' ? 'आइटम हटाया गया।' : 'Item removed from stock.');
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, itemPath);
+      }
+    },
+    [uid, language, showToast]
+  );
+
+  const processVoiceOrTextEntry = useCallback(
+    async (rawText: string, inputMode: 'voice' | 'text') => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return { ok: false, error: 'Please speak or enter a message.' };
+
+      await appendMessage('user', trimmed, inputMode, '');
+
+      try {
+        const res = await fetch('/api/parse-entry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: trimmed,
+            todayIso: virtualTodayIso,
+            existingItems: items.map((it) => ({
+              name: it.name,
+              localName: it.localName,
+              quantity: it.quantity,
+              unit: it.unit,
+            })),
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          const errMsg = data?.error || 'Could not understand the note right now.';
+          await appendMessage('assistant', errMsg, 'action', 'Error');
+          return { ok: false, error: errMsg };
+        }
+
+        const parsed = data as ParsedEntryResponse;
+        const summaryParts: string[] = [];
+
+        for (const entry of parsed.entries || []) {
+          if (entry.action === 'sale') {
+            const matched = items.find(
+              (it) =>
+                it.name.toLowerCase() === entry.name.toLowerCase() ||
+                it.name.toLowerCase().includes(entry.name.toLowerCase()) ||
+                (entry.localName &&
+                  it.localName.toLowerCase().includes(entry.localName.toLowerCase()))
+            );
+            if (matched) {
+              await recordSale(matched.id, entry.quantity, inputMode === 'voice' ? 'voice' : 'manual');
+              summaryParts.push(`-${entry.quantity} ${matched.name} sold`);
+            } else {
+              summaryParts.push(`${entry.name} not found in stock`);
+            }
+          } else {
+            const added = await addOrRestockItem({
+              name: entry.name,
+              localName: entry.localName,
+              category: normalizeCategory(entry.category),
+              quantity: entry.quantity,
+              unit: entry.unit,
+              unitPrice: entry.unitPrice,
+              explicitExpiryIso: entry.explicitExpiryIso || undefined,
+              source: inputMode === 'voice' ? 'voice' : 'manual',
+            });
+            summaryParts.push(
+              `+${entry.quantity} ${added.name} (Exp ${formatShortDate(added.expiryDateIso)})`
+            );
+          }
+        }
+
+        const replyText = language === 'hi' ? parsed.replyHi || parsed.replyEn : parsed.replyEn || parsed.replyHi;
+        await appendMessage(
+          'assistant',
+          replyText || 'Stock updated successfully.',
+          'action',
+          summaryParts.join(' · ')
+        );
+
+        return { ok: true };
+      } catch (error: unknown) {
+        const errMsg = error instanceof Error ? error.message : 'Network error parsing voice note.';
+        await appendMessage('assistant', errMsg, 'action', 'Connection issue');
+        return { ok: false, error: errMsg };
+      }
+    },
+    [appendMessage, virtualTodayIso, items, recordSale, addOrRestockItem, language]
+  );
+
+  const processSupplierBillImage = useCallback(
+    async (imageBase64: string, mimeType: string, label = 'Supplier bill photo') => {
+      await appendMessage('user', label, 'bill_photo', 'Scanning wholesale bill…');
+
+      try {
+        const res = await fetch('/api/parse-bill', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64,
+            mimeType,
+            todayIso: virtualTodayIso,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          const errMsg = data?.error || 'Could not read the bill photo.';
+          await appendMessage('assistant', errMsg, 'action', 'Scan error');
+          return { ok: false, error: errMsg };
+        }
+
+        const parsed = data as ParsedBillResponse;
+        const summaryParts: string[] = [];
+
+        for (const entry of parsed.entries || []) {
+          const added = await addOrRestockItem({
+            name: entry.name,
+            localName: entry.localName,
+            category: normalizeCategory(entry.category),
+            quantity: entry.quantity,
+            unit: entry.unit,
+            unitPrice: entry.unitPrice,
+            explicitExpiryIso: entry.explicitExpiryIso || undefined,
+            source: 'bill_ocr',
+          });
+          summaryParts.push(`+${entry.quantity} ${added.name}`);
+        }
+
+        const replyText =
+          language === 'hi'
+            ? parsed.summaryHi || parsed.summaryEn
+            : parsed.summaryEn || parsed.summaryHi;
+
+        await appendMessage(
+          'assistant',
+          `${parsed.supplierName ? `${parsed.supplierName}: ` : ''}${replyText}`,
+          'action',
+          summaryParts.join(' · ')
+        );
+
+        showToast(
+          language === 'hi'
+            ? `बिल से ${parsed.entries?.length ?? 0} आइटम स्टॉक में जुड़ गए!`
+            : `Added ${parsed.entries?.length ?? 0} items from supplier bill.`
+        );
+        return { ok: true, itemCount: parsed.entries?.length ?? 0 };
+      } catch (error: unknown) {
+        const errMsg = error instanceof Error ? error.message : 'Failed to scan supplier bill.';
+        await appendMessage('assistant', errMsg, 'action', 'Scan failed');
+        return { ok: false, error: errMsg };
+      }
+    },
+    [appendMessage, virtualTodayIso, addOrRestockItem, language, showToast]
+  );
+
+  const value: ShopContextValue = {
+    user,
+    authReady,
+    profile,
+    isDemoMode,
+    isLoadingData,
+    language,
+    setLanguage,
+    theme,
+    toggleTheme,
+    activeTab,
+    setActiveTab,
+    dayOffset,
+    setDayOffset,
+    virtualTodayIso,
+    items,
+    transactions,
+    messages,
+    dailyActions,
+    authError,
+    clearAuthError: () => setAuthError(null),
+    toastMessage,
+    showToast,
+    loginWithGoogle,
+    logout,
+    updateShopName,
+    seedStarterStock,
+    addOrRestockItem,
+    recordSale,
+    applyItemDiscount,
+    deleteInventoryItem,
+    processVoiceOrTextEntry,
+    processSupplierBillImage,
+  };
+
+  return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;
+};
+
+export function useShop() {
+  const ctx = useContext(ShopContext);
+  if (!ctx) throw new Error('useShop must be used within ShopProvider');
+  return ctx;
+}

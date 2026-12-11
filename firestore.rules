@@ -1,0 +1,344 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentShopExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Validation Blueprint: ShopProfile
+    function isValidShopProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'shopName',
+          'ownerName',
+          'preferredLanguage',
+          'hasSeededDemo',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'shopName',
+          'ownerName',
+          'preferredLanguage',
+          'hasSeededDemo',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        data.shopName is string &&
+        data.shopName.size() >= 1 &&
+        data.shopName.size() <= 80 &&
+        data.ownerName is string &&
+        data.ownerName.size() >= 1 &&
+        data.ownerName.size() <= 80 &&
+        data.preferredLanguage is string &&
+        data.preferredLanguage in ['en', 'hi'] &&
+        data.hasSeededDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: InventoryItem
+    function isValidInventoryItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'localName',
+          'category',
+          'quantity',
+          'unit',
+          'unitPrice',
+          'avgDailySales',
+          'shelfLifeDays',
+          'addedAtIso',
+          'expiryDateIso',
+          'discountPercent',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'localName',
+          'category',
+          'quantity',
+          'unit',
+          'unitPrice',
+          'avgDailySales',
+          'shelfLifeDays',
+          'addedAtIso',
+          'expiryDateIso',
+          'discountPercent',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 80 &&
+        data.localName is string &&
+        data.localName.size() <= 80 &&
+        data.category is string &&
+        data.category in ['dairy', 'bakery', 'packaged', 'staples', 'beverages', 'medical'] &&
+        data.quantity is number &&
+        data.quantity >= 0 &&
+        data.quantity <= 100000 &&
+        data.unit is string &&
+        data.unit.size() >= 1 &&
+        data.unit.size() <= 24 &&
+        data.unitPrice is number &&
+        data.unitPrice >= 0 &&
+        data.unitPrice <= 1000000 &&
+        data.avgDailySales is number &&
+        data.avgDailySales >= 0 &&
+        data.avgDailySales <= 10000 &&
+        data.shelfLifeDays is number &&
+        data.shelfLifeDays >= 1 &&
+        data.shelfLifeDays <= 3650 &&
+        data.addedAtIso is string &&
+        data.addedAtIso.size() >= 10 &&
+        data.addedAtIso.size() <= 32 &&
+        data.expiryDateIso is string &&
+        data.expiryDateIso.size() >= 10 &&
+        data.expiryDateIso.size() <= 32 &&
+        data.discountPercent is number &&
+        data.discountPercent >= 0 &&
+        data.discountPercent <= 70 &&
+        data.status is string &&
+        data.status in ['active', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ShopTransaction
+    function isValidShopTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'itemId',
+          'itemName',
+          'type',
+          'quantity',
+          'unitPrice',
+          'totalAmount',
+          'source',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'itemId',
+          'itemName',
+          'type',
+          'quantity',
+          'unitPrice',
+          'totalAmount',
+          'source',
+          'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.itemId is string &&
+        isValidId(data.itemId) &&
+        data.itemName is string &&
+        data.itemName.size() >= 1 &&
+        data.itemName.size() <= 80 &&
+        data.type is string &&
+        data.type in ['purchase', 'sale', 'discount'] &&
+        data.quantity is number &&
+        data.quantity >= 0 &&
+        data.quantity <= 100000 &&
+        data.unitPrice is number &&
+        data.unitPrice >= 0 &&
+        data.unitPrice <= 1000000 &&
+        data.totalAmount is number &&
+        data.totalAmount >= 0 &&
+        data.totalAmount <= 100000000 &&
+        data.source is string &&
+        data.source in ['voice', 'bill_ocr', 'manual', 'quick_action'] &&
+        data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AssistantMessage
+    function isValidAssistantMessage(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'role',
+          'text',
+          'inputMode',
+          'summaryNote',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'role',
+          'text',
+          'inputMode',
+          'summaryNote',
+          'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.role is string &&
+        data.role in ['user', 'assistant'] &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 1000 &&
+        data.inputMode is string &&
+        data.inputMode in ['voice', 'text', 'bill_photo', 'action'] &&
+        data.summaryNote is string &&
+        data.summaryNote.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (PII strictly isolated to owner)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidShopProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidShopProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['hasSeededDemo', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Subcollection: /users/{userId}/items/{itemId}
+      match /items/{itemId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isOwner(userId) &&
+          isValidInventoryItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId);
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isOwner(userId) &&
+          isValidInventoryItem(incoming(), userId) &&
+          existing().status != 'archived' &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentShopExists(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['discountPercent', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'expiryDateIso', 'addedAtIso', 'discountPercent', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid &&
+          parentShopExists(userId);
+      }
+
+      // Subcollection: /users/{userId}/transactions/{txId} (Append-Only Ledger)
+      match /transactions/{txId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(txId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(txId) &&
+          isOwner(userId) &&
+          isValidShopTransaction(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          parentShopExists(userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Subcollection: /users/{userId}/messages/{msgId} (Append-Only Chat Thread)
+      match /messages/{msgId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(msgId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(msgId) &&
+          isOwner(userId) &&
+          isValidAssistantMessage(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          parentShopExists(userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

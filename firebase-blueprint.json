@@ -1,0 +1,276 @@
+{
+  "entities": {
+    "ShopProfile": {
+      "title": "ShopProfile",
+      "description": "Authenticated shopkeeper profile and shop preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user UID matching the document ID."
+        },
+        "shopName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the neighborhood store."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Shopkeeper name."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "hi"],
+          "description": "Preferred interface language."
+        },
+        "hasSeededDemo": {
+          "type": "boolean",
+          "description": "Tracks whether the shopkeeper opted into sample kirana stock."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": ["uid", "shopName", "ownerName", "preferredLanguage", "hasSeededDemo", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "A tracked perishable or fast-moving stock item with automatic shelf-life expiry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the shop owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Standardized item name."
+        },
+        "localName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Hindi or local Hinglish alias for voice matching."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["dairy", "bakery", "packaged", "staples", "beverages", "medical"],
+          "description": "Store shelf category."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Current stock count on shelf."
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Unit label such as pkts, loaves, pcs, kg, bottles."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "MRP or selling price in INR."
+        },
+        "avgDailySales": {
+          "type": "number",
+          "description": "Estimated daily velocity for reorder calculation."
+        },
+        "shelfLifeDays": {
+          "type": "number",
+          "description": "Typical shelf life in days from purchase."
+        },
+        "addedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 32,
+          "description": "ISO date when stock batch arrived."
+        },
+        "expiryDateIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 32,
+          "description": "ISO date when current batch expires."
+        },
+        "discountPercent": {
+          "type": "number",
+          "description": "Active shelf clearance discount percentage (0 to 70)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"],
+          "description": "Lifecycle state of the inventory item."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "localName",
+        "category",
+        "quantity",
+        "unit",
+        "unitPrice",
+        "avgDailySales",
+        "shelfLifeDays",
+        "addedAtIso",
+        "expiryDateIso",
+        "discountPercent",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShopTransaction": {
+      "title": "ShopTransaction",
+      "description": "Immutable ledger entry for purchases, daily sales, and clearance discounts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the shop owner."
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Related inventory item document ID."
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Item display name at time of transaction."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["purchase", "sale", "discount"],
+          "description": "Transaction type."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Units moved in transaction."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Unit price in INR."
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "Total INR value of transaction."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["voice", "bill_ocr", "manual", "quick_action"],
+          "description": "How the transaction was captured."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "itemId",
+        "itemName",
+        "type",
+        "quantity",
+        "unitPrice",
+        "totalAmount",
+        "source",
+        "createdAt"
+      ]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Chat-style log of shopkeeper voice/bill notes and Dukaan Dost action replies.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the shop owner."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Message sender role."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Message body."
+        },
+        "inputMode": {
+          "type": "string",
+          "enum": ["voice", "text", "bill_photo", "action"],
+          "description": "Capture modality."
+        },
+        "summaryNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Compact structured summary of stock changes applied."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": ["ownerId", "role", "text", "inputMode", "summaryNote", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/ShopProfile" },
+      "description": "Private shopkeeper profile and settings isolated to the authenticated owner."
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Owner-scoped inventory items with automatic expiry dates and sales velocity."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/ShopTransaction" },
+      "description": "Append-only daily sales, purchases, and clearance actions."
+    },
+    "/users/{userId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "WhatsApp-style voice, bill OCR, and action chat history."
+    }
+  }
+}

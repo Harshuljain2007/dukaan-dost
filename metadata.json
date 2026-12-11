@@ -1,0 +1,6 @@
+{
+  "name": "Dukaan Dost",
+  "description": "Proactive stock and expiry assistant for Indian kirana, dairy, and bakery shops with Hindi voice entry, supplier bill photo OCR, auto shelf-life tracking, and daily action plans.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
