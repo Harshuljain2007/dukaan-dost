@@ -15,18 +15,18 @@ function MainShell() {
   const [showSplash, setShowSplash] = useState(true);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#EBDFD7] text-[#060606] dark:bg-[#12100E] dark:text-[#F5EFEA] transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-[#F4F6F8] text-[#111418] dark:bg-[#0D0F10] dark:text-[#F3F5F7] transition-colors duration-200">
       <AnimatePresence>
         {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
       </AnimatePresence>
 
       <Navbar />
 
-      {/* Main Content Area offset for Desktop 228px Jet-Black Promage Sidebar */}
-      <div className="flex-1 flex flex-col md:pl-[228px] min-w-0">
+      {/* Main Content Area offset for Desktop 84px Icon-Rail Sidebar */}
+      <div className="flex-1 flex flex-col md:pl-[84px] min-w-0">
         {authError && (
           <div className="mx-auto mt-4 w-full max-w-[1380px] px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#FCA5A5] dark:border-[#5C262C] bg-[#FEF2F2] dark:bg-[#241416] px-4 py-3 text-sm text-[#B91C1C] dark:text-[#FCA5A5]">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F04452]/40 bg-[#F04452]/10 px-4 py-3 text-sm text-[#D92D3A] dark:text-[#FCA5A5]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{authError}</span>
@@ -35,7 +35,7 @@ function MainShell() {
                 type="button"
                 onClick={clearAuthError}
                 aria-label="Dismiss error"
-                className="p-1 rounded-lg hover:bg-[#FEE2E2] dark:hover:bg-[#3A1B1F] cursor-pointer"
+                className="p-1 rounded-lg hover:bg-[#F04452]/15 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -60,13 +60,13 @@ function MainShell() {
           </AnimatePresence>
         </main>
 
-        {/* Quiet Warm-Sand Footer */}
-        <footer className="hidden md:block border-t border-[#DFD1C8] dark:border-[#241F1B] bg-[#EBDFD7] dark:bg-[#12100E]">
-          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-4 px-6 py-4 text-xs text-[#6B5E55] dark:text-[#9A8E85] lg:px-8">
+        {/* Quiet Dark Charcoal Footer */}
+        <footer className="hidden md:block border-t border-[#E2E8F0] dark:border-[#1E2227] bg-[#F4F6F8] dark:bg-[#0D0F10]">
+          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-4 px-6 py-4 text-xs text-[#64748B] dark:text-[#8E96A4] lg:px-8">
             <span>
               © {new Date().getFullYear()} Dukaan Dost ·{' '}
               {language === 'hi'
-                ? 'किराना, डेयरी और बेकरी के लिए स्मार्ट स्टॉक और एक्सपायरी ट्रैकिंग'
+                ? 'किराना, डेयरी और मेडिकल के लिए स्मार्ट स्टॉक और एक्सपायरी ट्रैकिंग'
                 : 'Smart stock & expiry tracking for local kirana, dairy & medical stores'}
             </span>
             <span>
@@ -78,7 +78,7 @@ function MainShell() {
         </footer>
       </div>
 
-      {/* Crisp Jet-Black & Coral Toast Confirmation */}
+      {/* Crisp Obsidian & Teal Toast Confirmation */}
       <AnimatePresence>
         {toastMessage && (
           <motion.div
@@ -88,9 +88,9 @@ function MainShell() {
             transition={{ duration: 0.18 }}
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 rounded-2xl border border-[#E65F2B]/30 bg-[#060606] px-4 py-3 text-sm font-medium text-white shadow-2xl"
+            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-2.5 rounded-xl border border-[#0097B2]/40 bg-[#14171A] px-4 py-3 text-sm font-medium text-white shadow-2xl"
           >
-            <CheckCircle2 className="h-4 w-4 text-[#E65F2B] shrink-0" />
+            <CheckCircle2 className="h-4 w-4 text-[#1DD3B0] shrink-0" />
             <span>{toastMessage}</span>
           </motion.div>
         )}

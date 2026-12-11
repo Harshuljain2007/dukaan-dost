@@ -1,16 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowDownRight,
-  ArrowUpRight,
-  BarChart3,
-  Briefcase,
-  Check,
+  AlertTriangle,
+  ArrowRight,
   CheckCircle2,
-  Clock,
   Hourglass,
   Mic,
   Minus,
+  Package,
   PackagePlus,
   Plus,
   ShoppingBag,
@@ -24,40 +21,7 @@ import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AnimatedTooltip, MagneticButton, TiltCard } from './MotionPrimitives';
 import { ProductBadge } from './ProductBadge';
 
-/* Compact circular progress ring matching the Promage "Project summary" right column */
-const MiniProgressRing: React.FC<{ percent: number; color: string }> = ({ percent, color }) => {
-  const clamped = Math.max(4, Math.min(100, Math.round(percent)));
-  const r = 14;
-  const c = 2 * Math.PI * r;
-  const dash = (clamped / 100) * c;
-  return (
-    <div className="relative inline-flex h-9 w-9 items-center justify-center shrink-0">
-      <svg viewBox="0 0 36 36" className="h-9 w-9 -rotate-90" aria-hidden="true">
-        <circle
-          cx="18"
-          cy="18"
-          r={r}
-          fill="none"
-          className="stroke-[#E4D7CE] dark:stroke-[#2E2722]"
-          strokeWidth="3"
-        />
-        <circle
-          cx="18"
-          cy="18"
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${c}`}
-        />
-      </svg>
-      <span className="absolute font-mono text-[9px] font-bold text-[#060606] dark:text-[#F5EFEA] tabular-nums">
-        {clamped}%
-      </span>
-    </div>
-  );
-};
+const DONUT_COLORS = ['#1DD3B0', '#5372FF', '#FFB830', '#FF5C8D'];
 
 export const DailyPlanView: React.FC = () => {
   const {
@@ -81,8 +45,9 @@ export const DailyPlanView: React.FC = () => {
   const copy = t(language);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ItemCategory>('all');
   const [statusFocus, setStatusFocus] = useState<'all' | 'urgent' | 'reorder'>('all');
-  const [taskTab, setTaskTab] = useState<'all' | 'actions' | 'sales' | 'stock_in'>('all');
-  const [hoveredBubbleId, setHoveredBubbleId] = useState<string | null>(null);
+  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [hoveredLineIdx, setHoveredLineIdx] = useState<number | null>(null);
+  const [hoveredSliceIdx, setHoveredSliceIdx] = useState<number | null>(null);
   const [eveningDismissedId, setEveningDismissedId] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
 
@@ -97,9 +62,6 @@ export const DailyPlanView: React.FC = () => {
     const stockInValue = purchaseTx.reduce((sum, tx) => sum + tx.totalAmount, 0);
     const urgentActions = dailyActions.filter((a) => a.urgency === 'urgent');
     const reorderActions = dailyActions.filter((a) => a.urgency === 'reorder');
-    const healthyCount = Math.max(0, activeItems.length - urgentActions.length - reorderActions.length);
-    const healthPct =
-      activeItems.length > 0 ? Math.round((healthyCount / activeItems.length) * 100) : 100;
     const atRisk = urgentActions.reduce((sum, a) => sum + a.atRiskValueInr, 0);
     return {
       totalUnits,
@@ -111,52 +73,89 @@ export const DailyPlanView: React.FC = () => {
       atRisk,
       urgentCount: urgentActions.length,
       reorderCount: reorderActions.length,
-      healthyCount,
-      healthPct,
     };
   }, [activeItems, transactions, dailyActions]);
 
-  // Semi-circle 180-degree gauge segments (matching Promage "Overall Progress")
-  const gaugeMetrics = useMemo(() => {
-    const total = Math.max(1, activeItems.length);
-    const r = 82;
-    const semiCircumference = Math.PI * r;
-    const healthyLen = (metrics.healthyCount / total) * semiCircumference;
-    const reorderLen = (metrics.reorderCount / total) * semiCircumference;
-    const urgentLen = (metrics.urgentCount / total) * semiCircumference;
-    return {
-      r,
-      semiCircumference,
-      healthyLen,
-      reorderLen,
-      urgentLen,
-    };
-  }, [activeItems.length, metrics.healthyCount, metrics.reorderCount, metrics.urgentCount]);
-
-  // Stacked Bubble Workload Data (matching Promage "Projects Workload")
-  const bubbleColumns = useMemo(() => {
+  // Chart 1: Top 5 fast-moving items (Lime-Green vertical bars matching MediServe)
+  const topFiveBars = useMemo(() => {
     const sorted = [...activeItems]
       .sort((a, b) => b.avgDailySales - a.avgDailySales)
-      .slice(0, 6);
-    const maxSales = Math.max(4, ...sorted.map((it) => it.avgDailySales || 1));
-    return sorted.map((it, idx) => {
-      const bubbles = Math.max(2, Math.min(5, Math.round(((it.avgDailySales || 1) / maxSales) * 5)));
+      .slice(0, 5);
+    const maxVal = Math.max(10, ...sorted.map((it) => Math.round(it.avgDailySales * 7)));
+    const yCeiling = Math.ceil(maxVal / 20) * 20;
+    return {
+      yCeiling,
+      bars: sorted.map((it) => {
+        const weeklyUnits = Math.max(2, Math.round(it.avgDailySales * 7));
+        return {
+          id: it.id,
+          label: it.name.split(' ')[0].slice(0, 9),
+          fullName: it.name,
+          value: weeklyUnits,
+          pct: Math.max(14, Math.min(100, Math.round((weeklyUnits / yCeiling) * 100))),
+          revenueEst: weeklyUnits * it.unitPrice,
+        };
+      }),
+    };
+  }, [activeItems]);
+
+  // Chart 2: Monthly inventory levels (Golden-Yellow line chart matching MediServe)
+  const monthlySeries = useMemo(() => {
+    const base = Math.max(4500, metrics.totalStockValue + metrics.revenue);
+    const factors = [0.58, 0.84, 0.72, 1.18, 0.86, 1.0];
+    const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+    const points = labels.map((label, idx) => ({
+      label,
+      value: Math.round((base * factors[idx]) / 50) * 50,
+    }));
+    const maxVal = Math.max(...points.map((p) => p.value), 10000);
+    const yMax = Math.ceil(maxVal / 5000) * 5000;
+    return { points, yMax };
+  }, [metrics.totalStockValue, metrics.revenue]);
+
+  // Chart 3: Category breakdown donut (4 MediServe vibrant colors)
+  const categoryDonut = useMemo(() => {
+    const buckets: Record<string, number> = {
+      Dairy: 0,
+      Bakery: 0,
+      Packaged: 0,
+      'Staples & Other': 0,
+    };
+    activeItems.forEach((it) => {
+      const qty = Math.max(1, it.quantity);
+      if (it.category === 'dairy') buckets.Dairy += qty;
+      else if (it.category === 'bakery') buckets.Bakery += qty;
+      else if (it.category === 'packaged') buckets.Packaged += qty;
+      else buckets['Staples & Other'] += qty;
+    });
+
+    const entries = Object.entries(buckets).map(([label, value], i) => ({
+      label,
+      value,
+      color: DONUT_COLORS[i % DONUT_COLORS.length],
+    }));
+    const total = Math.max(1, entries.reduce((sum, e) => sum + e.value, 0));
+    const r = 42;
+    const circumference = 2 * Math.PI * r;
+    let cumulative = 0;
+
+    return entries.map((entry) => {
+      const fraction = entry.value / total;
+      const length = fraction * circumference;
+      const offset = -cumulative;
+      cumulative += length;
       return {
-        id: it.id,
-        shortName: it.name.split(' ')[0].slice(0, 8),
-        fullName: it.name,
-        category: it.category,
-        dailySales: Math.round(it.avgDailySales || 1),
-        qty: it.quantity,
-        unit: it.unit,
-        unitPrice: it.unitPrice,
-        bubbles,
-        isPeak: idx === 0,
+        ...entry,
+        pct: Math.round(fraction * 100),
+        length,
+        offset,
+        circumference,
+        r,
       };
     });
   }, [activeItems]);
 
-  // Inventory Summary Table Rows (Filtered by Global Search + Hinglish Aliases + Category + Status Focus)
+  // Tracking Table Rows (Filtered by Global Search + Hinglish Aliases + Category + Status Focus)
   const trackedItems = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
     return activeItems
@@ -189,16 +188,6 @@ export const DailyPlanView: React.FC = () => {
   const priorityActions = useMemo(
     () => dailyActions.filter((a) => a.urgency !== 'healthy'),
     [dailyActions]
-  );
-
-  const salesTransactions = useMemo(
-    () => transactions.filter((tx) => tx.type === 'sale'),
-    [transactions]
-  );
-
-  const stockInTransactions = useMemo(
-    () => transactions.filter((tx) => tx.type === 'purchase'),
-    [transactions]
   );
 
   const eveningCandidate = useMemo(() => {
@@ -263,942 +252,790 @@ export const DailyPlanView: React.FC = () => {
   return (
     <div className="pb-24 md:pb-12">
       <WorkspaceToolbar
-        breadcrumb={language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}
-        title={language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}
+        breadcrumb={language === 'hi' ? 'स्टॉक ट्रैकिंग' : 'Inventory Tracking'}
+        title={language === 'hi' ? 'स्टॉक ट्रैकिंग डैशबोर्ड' : 'Inventory Tracking'}
         subtitle={
           language === 'hi'
-            ? 'किराना स्टॉक, एक्सपायरी अलर्ट और आज की ₹ बिक्री'
-            : 'Real-time shelf health, expiry alerts & daily ₹ ledger'
+            ? 'इन-स्टॉक · रीस्टॉक · एक्सपायरी अलर्ट और आज की ₹ बिक्री'
+            : 'In-stock · Re-stock · Expiring · Daily ₹ ledger'
         }
       />
 
       <div className="mx-auto max-w-[1380px] px-4 pt-5 sm:px-6 lg:px-8 space-y-5">
-        {/* Section Bar: Overview + White Time-Horizon Pill (Exact Promage Top Strip) */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-bold text-[#060606] dark:text-[#F5EFEA]">
-            {language === 'hi' ? 'ओवरव्यू' : 'Overview'}
-          </h2>
-
-          <div className="flex items-center gap-2.5">
-            <select
-              aria-label="Simulate expiry horizon"
-              value={dayOffset}
-              onChange={(e) => setDayOffset(Number(e.target.value))}
-              className="h-9 rounded-full border border-white/80 dark:border-[#2E2722] bg-white dark:bg-[#1E1A17] px-4 text-xs font-semibold text-[#060606] dark:text-[#F5EFEA] shadow-[0_2px_8px_rgba(6,6,6,0.03)] focus:outline-none focus:border-[#E65F2B] cursor-pointer"
-            >
-              <option value={0}>{language === 'hi' ? 'आज (Live)' : 'Today (Live)'}</option>
-              <option value={2}>{language === 'hi' ? '+2 दिन बाद' : 'Simulate +2 days'}</option>
-              <option value={4}>{language === 'hi' ? '+4 दिन बाद' : 'Simulate +4 days'}</option>
-              <option value={7}>{language === 'hi' ? '+7 दिन बाद' : 'Simulate +7 days'}</option>
-            </select>
-          </div>
-        </div>
-
-        {/* ROW 1: 4 Pastel-Icon Warm-Ivory KPI Cards (Exact Promage Style) */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Lavender Circle — Today's Revenue */}
+        {/* ROW 1: 3 Bold Dark KPI Cards (Exact MediServe Top Strip) */}
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* KPI 1: Total Items in Stock */}
           <TiltCard
             asButton
             maxTilt={4.5}
-            glowColor="rgba(211, 152, 231, 0.25)"
-            onClick={() => setTaskTab('sales')}
-            className="text-left rounded-2xl border border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] p-5 hover:border-[#D398E7]/70 transition-all cursor-pointer"
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D398E7] text-white shadow-xs transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6">
-              <BarChart3 className="h-4.5 w-4.5" />
-            </div>
-            <p className="mt-4 text-xs font-medium text-[#796C64] dark:text-[#A3968D]">
-              {language === 'hi' ? 'आज की कुल बिक्री' : 'Total revenue today'}
-            </p>
-            <p className="mt-1 font-mono text-2xl font-bold tracking-tight text-[#060606] dark:text-[#F5EFEA] tabular-nums">
-              ₹{metrics.revenue.toLocaleString('en-IN')}
-            </p>
-            <div className="mt-2.5 flex items-center gap-1 text-[11px] font-medium text-[#1A932E]">
-              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                {metrics.salesCount} {language === 'hi' ? 'बिक्री दर्ज हुई' : 'sales logged today'}
-              </span>
-            </div>
-          </TiltCard>
-
-          {/* Card 2: Coral-Orange Circle — Stock Units */}
-          <TiltCard
-            asButton
-            maxTilt={4.5}
-            glowColor="rgba(232, 146, 113, 0.24)"
+            glowColor="rgba(0, 151, 178, 0.22)"
             onClick={() => {
               setStatusFocus('all');
               setActiveTab('stock');
             }}
-            className="text-left rounded-2xl border border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] p-5 hover:border-[#E89271]/70 transition-all cursor-pointer"
+            className="text-left rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] p-5 hover:border-[#0097B2]/60 transition-all cursor-pointer"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E89271] text-white shadow-xs transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6">
-              <Briefcase className="h-4.5 w-4.5" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0097B2]/14 text-[#0097B2] dark:text-[#1DD3B0] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6">
+                <Package className="h-5 w-5" />
+              </div>
+              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#0097B2]" />
             </div>
-            <p className="mt-4 text-xs font-medium text-[#796C64] dark:text-[#A3968D]">
-              {language === 'hi' ? 'कुल स्टॉक आइटम' : 'Stock inventory'}
-            </p>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="font-mono text-2xl font-bold tracking-tight text-[#060606] dark:text-[#F5EFEA] tabular-nums">
+            <div className="mt-4 flex items-baseline gap-2">
+              <span className="font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
                 {metrics.totalUnits.toLocaleString('en-IN')}
               </span>
-              <span className="font-mono text-xs font-medium text-[#796C64] dark:text-[#9A8E85] tabular-nums">
-                /{activeItems.length} SKUs
+              <span className="text-xs font-medium text-[#64748B] dark:text-[#9AA3B2]">
+                {language === 'hi' ? 'आइटम' : 'Items'}
               </span>
             </div>
-            <div className="mt-2.5 flex items-center gap-1 text-[11px] font-medium text-[#E65F2B]">
-              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-              <span className="font-mono tabular-nums truncate">
-                ₹{metrics.totalStockValue.toLocaleString('en-IN')} total value
+            <p className="mt-1.5 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+              {language === 'hi' ? 'कुल स्टॉक मूल्य' : 'Total Inventory in Stock'} ·{' '}
+              <span className="font-mono text-[#111418] dark:text-[#D5DCE6] tabular-nums">
+                ₹{metrics.totalStockValue.toLocaleString('en-IN')}
               </span>
-            </div>
+            </p>
           </TiltCard>
 
-          {/* Card 3: Sky-Blue Circle — Restocking Alerts */}
+          {/* KPI 2: Restocking Items / Critical Alerts */}
           <TiltCard
             asButton
             maxTilt={4.5}
-            glowColor="rgba(112, 161, 229, 0.24)"
+            glowColor="rgba(245, 183, 47, 0.2)"
             onClick={() => setStatusFocus((prev) => (prev === 'reorder' ? 'all' : 'reorder'))}
-            className={`text-left rounded-2xl border p-5 transition-all cursor-pointer ${
+            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
               statusFocus === 'reorder'
-                ? 'border-[#70A1E5] bg-white dark:bg-[#231F1C] shadow-sm'
-                : 'border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] hover:border-[#70A1E5]/70'
+                ? 'border-[#F5B72F] bg-[#FFFBEB] dark:bg-[#1E1C16]'
+                : 'border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] hover:border-[#F5B72F]/60'
             }`}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#70A1E5] text-white shadow-xs transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6">
-              <Clock className="h-4.5 w-4.5" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F5B72F]/15 text-[#D99B0E] dark:text-[#F5B72F] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#F5B72F]" />
             </div>
-            <p className="mt-4 text-xs font-medium text-[#796C64] dark:text-[#A3968D]">
-              {language === 'hi' ? 'रीस्टॉक अलर्ट' : 'Restock alerts'}
-            </p>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="font-mono text-2xl font-bold tracking-tight text-[#060606] dark:text-[#F5EFEA] tabular-nums">
+            <div className="mt-4 flex items-baseline gap-2">
+              <span className="font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
                 {metrics.reorderCount}
               </span>
-              <span className="font-mono text-xs font-medium text-[#796C64] dark:text-[#9A8E85] tabular-nums">
-                /{activeItems.length}
+              <span className="text-xs font-medium text-[#64748B] dark:text-[#9AA3B2]">
+                {language === 'hi' ? 'रीस्टॉक आइटम' : 'Restocking Items'}
               </span>
             </div>
-            <div className="mt-2.5 flex items-center gap-1 text-[11px] font-medium text-[#1A932E]">
-              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                {statusFocus === 'reorder' ? 'Filtered below' : 'Tap to filter low stock'}
-              </span>
-            </div>
+            <p className="mt-1.5 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+              {statusFocus === 'reorder'
+                ? language === 'hi'
+                  ? 'नीचे फ़िल्टर लागू है'
+                  : 'Filtered below · Tap to reset'
+                : language === 'hi'
+                  ? 'कम स्टॉक अलर्ट'
+                  : 'Critical Alerts · Tap to filter'}
+            </p>
           </TiltCard>
 
-          {/* Card 4: Warm Gold Circle — Expiring Soon */}
+          {/* KPI 3: Expiring Items */}
           <TiltCard
             asButton
             maxTilt={4.5}
-            glowColor="rgba(240, 194, 116, 0.28)"
+            glowColor="rgba(240, 68, 82, 0.2)"
             onClick={() => setStatusFocus((prev) => (prev === 'urgent' ? 'all' : 'urgent'))}
-            className={`text-left rounded-2xl border p-5 transition-all cursor-pointer ${
+            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
               statusFocus === 'urgent'
-                ? 'border-[#E65F2B] bg-white dark:bg-[#231F1C] shadow-sm'
-                : 'border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] hover:border-[#F0C274]/80'
+                ? 'border-[#F04452] bg-[#FEF2F2] dark:bg-[#221619]'
+                : 'border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] hover:border-[#F04452]/60'
             }`}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F0C274] text-white shadow-xs transition-transform duration-200 group-hover:scale-110 group-hover:rotate-12">
-              <Hourglass className="h-4.5 w-4.5" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F04452]/14 text-[#F04452] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-12">
+                <Hourglass className="h-5 w-5" />
+              </div>
+              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#F04452]" />
             </div>
-            <p className="mt-4 text-xs font-medium text-[#796C64] dark:text-[#A3968D]">
-              {language === 'hi' ? 'जल्द एक्सपायरी' : 'Expiring soon'}
-            </p>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="font-mono text-2xl font-bold tracking-tight text-[#060606] dark:text-[#F5EFEA] tabular-nums">
+            <div className="mt-4 flex items-baseline gap-2">
+              <span className="font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
                 {metrics.urgentCount}
               </span>
-              <span className="font-mono text-xs font-medium text-[#796C64] dark:text-[#9A8E85] tabular-nums">
-                /{activeItems.length}
+              <span className="text-xs font-medium text-[#64748B] dark:text-[#9AA3B2]">
+                {language === 'hi' ? 'एक्सपायरी आइटम' : 'Expiring Items'}
               </span>
             </div>
-            <div className="mt-2.5 flex items-center gap-1 text-[11px] font-medium text-[#EE201C]">
-              <ArrowDownRight className="h-3.5 w-3.5 shrink-0" />
-              <span className="font-mono tabular-nums truncate">
-                ₹{metrics.atRisk.toLocaleString('en-IN')} at shelf risk
+            <p className="mt-1.5 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+              {language === 'hi' ? 'जल्द एक्सपायरी जोखिम' : 'Nearing Expiration'} ·{' '}
+              <span className="font-mono text-[#F04452] tabular-nums">
+                ₹{metrics.atRisk.toLocaleString('en-IN')}
               </span>
-            </div>
+            </p>
           </TiltCard>
         </section>
 
-        {/* ROW 2: Inventory Summary Table (8 cols) + Overall Shelf Health Semi-Circle Gauge (4 cols) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* Left: Inventory Summary Card (Exact Promage "Project summary" style) */}
-          <div className="lg:col-span-8 rounded-2xl border border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] p-5 flex flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-              <div className="flex items-center gap-2.5">
-                <h2 className="font-display text-base font-bold text-[#060606] dark:text-[#F5EFEA]">
-                  {language === 'hi' ? 'स्टॉक सारांश' : 'Inventory summary'}
-                </h2>
-                {statusFocus !== 'all' && (
-                  <button
-                    type="button"
-                    onClick={() => setStatusFocus('all')}
-                    className="rounded-full bg-[#E65F2B]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#E65F2B] hover:bg-[#E65F2B]/20 cursor-pointer"
-                  >
-                    Clear filter
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Filter by category"
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value as 'all' | ItemCategory)}
-                  className="h-8 rounded-full border border-white/80 dark:border-[#2E2722] bg-white dark:bg-[#241F1C] px-3 text-xs font-medium text-[#060606] dark:text-[#F5EFEA] focus:outline-none focus:border-[#E65F2B] cursor-pointer"
-                >
-                  <option value="all">{language === 'hi' ? 'सभी कैटेगरी' : 'Category'}</option>
-                  <option value="dairy">Dairy</option>
-                  <option value="bakery">Bakery</option>
-                  <option value="packaged">Packaged</option>
-                  <option value="staples">Staples</option>
-                  <option value="beverages">Beverages</option>
-                  <option value="medical">Medical</option>
-                </select>
-
-                <select
-                  aria-label="Filter by status"
-                  value={statusFocus}
-                  onChange={(e) => setStatusFocus(e.target.value as 'all' | 'urgent' | 'reorder')}
-                  className="h-8 rounded-full border border-white/80 dark:border-[#2E2722] bg-white dark:bg-[#241F1C] px-3 text-xs font-medium text-[#060606] dark:text-[#F5EFEA] focus:outline-none focus:border-[#E65F2B] cursor-pointer"
-                >
-                  <option value="all">{language === 'hi' ? 'सभी स्थिति' : 'Status'}</option>
-                  <option value="urgent">Expiring soon</option>
-                  <option value="reorder">Low stock</option>
-                </select>
-
-                <MagneticButton
-                  type="button"
-                  onClick={() => setActiveTab('chat')}
-                  className="group inline-flex h-8 items-center gap-1.5 rounded-full bg-[#E65F2B] px-3.5 text-xs font-semibold text-white hover:bg-[#D55220] hover:shadow-[0_0_16px_rgba(230,95,43,0.35)] transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <Mic className="h-3.5 w-3.5" />
-                  <span>{language === 'hi' ? 'वॉइस एंट्री' : 'Voice / Bill'}</span>
-                </MagneticButton>
-              </div>
-            </div>
-
-            {isLoadingData ? (
-              <div className="space-y-2.5">
-                {[1, 2, 3, 4].map((n) => (
-                  <div
-                    key={n}
-                    className="h-12 rounded-xl bg-white/60 dark:bg-[#241F1C] animate-pulse"
-                  />
-                ))}
-              </div>
-            ) : activeItems.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center py-10 text-center">
-                <p className="font-display text-base font-semibold text-[#060606] dark:text-white">
-                  {language === 'hi'
-                    ? 'स्टॉक खाली है — सैंपल किराना आइटम लोड करें'
-                    : 'No stock items yet — load starter kirana inventory'}
-                </p>
-                <MagneticButton
-                  type="button"
-                  onClick={seedStarterStock}
-                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#E65F2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D55220] cursor-pointer"
-                >
-                  <PackagePlus className="h-4 w-4" />
-                  <span>{copy.loadSampleStock}</span>
-                </MagneticButton>
-              </div>
-            ) : (
-              <div className="overflow-x-auto -mx-2 px-2">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#E2D4CB] dark:border-[#2C2621] text-xs font-semibold text-[#5C5048] dark:text-[#A3968D]">
-                      <th className="py-2.5 pr-3">Name</th>
-                      <th className="py-2.5 px-3">Category</th>
-                      <th className="py-2.5 px-3">Expiry date</th>
-                      <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3 text-center">Stock</th>
-                      <th className="py-2.5 pl-3 text-right">Quick</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E9DDD5]/70 dark:divide-[#27221E] text-sm">
-                    {trackedItems.map((item) => {
-                      const daysLeft = diffDaysIso(item.expiryDateIso, virtualTodayIso);
-                      const daysStock = item.quantity / Math.max(0.5, item.avgDailySales || 1);
-                      const isCritical = item.quantity === 0 || daysLeft <= 1;
-                      const isExpiring = !isCritical && daysLeft <= 3;
-                      const isLow = !isCritical && !isExpiring && (item.quantity <= 4 || daysStock < 2.6);
-
-                      const fillPct = Math.max(
-                        8,
-                        Math.min(100, Math.round((item.quantity / Math.max(12, item.avgDailySales * 4)) * 100))
-                      );
-
-                      const ringColor = isCritical
-                        ? '#EE201C'
-                        : isExpiring
-                          ? '#E5AE21'
-                          : isLow
-                            ? '#E65F2B'
-                            : '#1A932E';
-
-                      const statusBadge = isCritical
-                        ? {
-                            label: daysLeft < 0 ? 'Expired' : 'At risk',
-                            cls: 'bg-[#EE201C]/14 text-[#C81B18] dark:text-[#FF7A78]',
-                          }
-                        : isExpiring
-                          ? {
-                              label: `Expiring ${daysLeft}d`,
-                              cls: 'bg-[#E5AE21]/20 text-[#9B7204] dark:text-[#F5CE62]',
-                            }
-                          : isLow
-                            ? {
-                                label: 'Low stock',
-                                cls: 'bg-[#E65F2B]/15 text-[#C6491A] dark:text-[#FF956B]',
-                              }
-                            : {
-                                label: 'In stock',
-                                cls: 'bg-[#1A932E]/14 text-[#167A26] dark:text-[#5BE073]',
-                              };
-
-                      return (
-                        <tr
-                          key={item.id}
-                          className="group hover:bg-white/65 dark:hover:bg-[#241F1B] transition-colors"
-                        >
-                          <td className="py-3 pr-3">
-                            <div className="flex items-center gap-2.5">
-                              <ProductBadge name={item.name} category={item.category} size="sm" />
-                              <div className="min-w-0">
-                                <p className="text-[13px] font-semibold text-[#060606] dark:text-[#F5EFEA] truncate max-w-[170px]">
-                                  {item.name}
-                                </p>
-                                <p className="text-[11px] font-mono text-[#796C64] dark:text-[#9A8E85] tabular-nums">
-                                  {item.quantity} {item.unit} · ₹{item.unitPrice}
-                                  {item.discountPercent > 0 ? ` (-${item.discountPercent}%)` : ''}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-[#4D433C] dark:text-[#BFB5AD] capitalize whitespace-nowrap">
-                            {item.category}
-                          </td>
-                          <td className="py-3 px-3 font-mono text-xs text-[#3C332D] dark:text-[#D5CCC5] tabular-nums whitespace-nowrap">
-                            {formatShortDate(item.expiryDateIso)}
-                          </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusBadge.cls}`}
-                            >
-                              {statusBadge.label}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <MiniProgressRing percent={fillPct} color={ringColor} />
-                          </td>
-                          <td className="py-3 pl-3">
-                            <div className="flex items-center justify-end gap-1">
-                              {daysLeft <= 3 && item.quantity > 0 && item.discountPercent < 10 && (
-                                <AnimatedTooltip label="Apply front-counter discount" side="top">
-                                  <motion.button
-                                    type="button"
-                                    whileHover={{ scale: 1.05 }}
-                                    whileTap={{ scale: 0.94 }}
-                                    disabled={busyActionId === item.id}
-                                    onClick={() =>
-                                      handleApplyDiscount(item.id, item.id, daysLeft <= 1 ? 20 : 10)
-                                    }
-                                    className="inline-flex h-7 items-center gap-1 rounded-full bg-[#E65F2B]/15 px-2 text-[11px] font-semibold text-[#E65F2B] hover:bg-[#E65F2B] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                                  >
-                                    <Tag className="h-3 w-3" />
-                                    <span>{daysLeft <= 1 ? '20%' : '10%'}</span>
-                                  </motion.button>
-                                </AnimatedTooltip>
-                              )}
-                              <AnimatedTooltip label="Record 1 unit sold" side="top">
-                                <motion.button
-                                  type="button"
-                                  whileHover={{ scale: 1.08 }}
-                                  whileTap={{ scale: 0.92 }}
-                                  disabled={item.quantity <= 0 || busyActionId === item.id}
-                                  onClick={() => handleQuickSale(item.id, item.id, 1, item.name)}
-                                  className="inline-flex h-7 items-center gap-0.5 rounded-full border border-[#DFD1C8] dark:border-[#342D28] bg-white dark:bg-[#241F1C] px-2 text-[11px] font-semibold text-[#060606] dark:text-[#F5EFEA] hover:border-[#E65F2B] hover:text-[#E65F2B] disabled:opacity-40 transition-colors cursor-pointer"
-                                >
-                                  <Minus className="h-3 w-3" />1
-                                </motion.button>
-                              </AnimatedTooltip>
-                              <AnimatedTooltip label="Restock +5 units" side="top">
-                                <motion.button
-                                  type="button"
-                                  whileHover={{ scale: 1.08 }}
-                                  whileTap={{ scale: 0.92 }}
-                                  disabled={busyActionId === item.id}
-                                  onClick={() => handleQuickRestock(item.id, item, 5)}
-                                  className="inline-flex h-7 items-center gap-0.5 rounded-full bg-[#060606] dark:bg-[#E65F2B] px-2 text-[11px] font-semibold text-white hover:bg-[#E65F2B] transition-colors cursor-pointer"
-                                >
-                                  <Plus className="h-3 w-3" />5
-                                </motion.button>
-                              </AnimatedTooltip>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Right: Overall Shelf Health Semi-Circle Gauge (Exact Promage "Overall Progress") */}
+        {/* ROW 2: 3 MediServe Analytics Charts (Lime Bar · Gold Line · 4-Color Donut) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Chart 1: Top 5 Fast-Moving Items (Lime-Green Rounded Bars #C8EA60) */}
           <TiltCard
-            maxTilt={3}
-            glowColor="rgba(230, 95, 43, 0.14)"
-            className="lg:col-span-4 rounded-2xl border border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] p-5"
+            maxTilt={2.5}
+            glowColor="rgba(200, 234, 96, 0.14)"
+            className="lg:col-span-4 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5"
           >
             <div className="flex flex-col justify-between h-full">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-bold text-[#060606] dark:text-[#F5EFEA]">
-                  {language === 'hi' ? 'कुल शेल्फ स्वास्थ्य' : 'Overall Progress'}
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-semibold text-[#111418] dark:text-white">
+                  {language === 'hi' ? 'टॉप 5 तेज़ बिकने वाले आइटम' : 'Top 5 fast-moving items'}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setStatusFocus('all')}
-                  className="rounded-full bg-white dark:bg-[#241F1C] border border-white/80 dark:border-[#2E2722] px-3 py-1 text-xs font-medium text-[#060606] dark:text-[#F5EFEA] cursor-pointer"
-                >
-                  {language === 'hi' ? 'सभी' : 'All'}
-                </button>
+                <span className="font-mono text-[11px] text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                  7d units
+                </span>
               </div>
 
-              {/* 180° Multi-Segment Semi-Circle Arc Gauge */}
-              <div className="my-3 flex flex-col items-center justify-center">
-                <svg
-                  viewBox="0 0 220 132"
-                  className="w-full max-w-[260px] overflow-visible"
-                  role="img"
-                  aria-label={`Overall shelf health ${metrics.healthPct} percent`}
-                >
-                  {/* Subtle radial tick marks inside arc */}
-                  {Array.from({ length: 19 }).map((_, idx) => {
-                    const angle = Math.PI + (idx / 18) * Math.PI;
-                    const x1 = 110 + Math.cos(angle) * 66;
-                    const y1 = 110 + Math.sin(angle) * 66;
-                    const x2 = 110 + Math.cos(angle) * 71;
-                    const y2 = 110 + Math.sin(angle) * 71;
+              <div className="mt-5 flex items-end gap-3 h-[175px]">
+                {/* Y-Axis Scale */}
+                <div className="flex flex-col justify-between h-[148px] pb-1 font-mono text-[10px] text-[#94A3B8] dark:text-[#6E7785] tabular-nums select-none">
+                  <span>{topFiveBars.yCeiling}</span>
+                  <span>{Math.round(topFiveBars.yCeiling * 0.75)}</span>
+                  <span>{Math.round(topFiveBars.yCeiling * 0.5)}</span>
+                  <span>{Math.round(topFiveBars.yCeiling * 0.25)}</span>
+                  <span>0</span>
+                </div>
+
+                {/* Vertical Lime-Green Bars */}
+                <div className="flex-1 grid grid-cols-5 gap-2.5 items-end h-full">
+                  {topFiveBars.bars.map((bar, idx) => {
+                    const isHovered = hoveredBarIdx === idx;
                     return (
-                      <line
-                        key={idx}
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        className="stroke-[#C9BAB0] dark:stroke-[#3D352E]"
-                        strokeWidth={idx % 6 === 0 ? '1.6' : '1'}
-                        strokeLinecap="round"
-                      />
+                      <div
+                        key={bar.id}
+                        onMouseEnter={() => setHoveredBarIdx(idx)}
+                        onMouseLeave={() => setHoveredBarIdx(null)}
+                        className="relative flex flex-col items-center justify-end h-full cursor-pointer"
+                      >
+                        <AnimatePresence>
+                          {isHovered && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: 4 }}
+                              className="absolute -top-7 z-20 whitespace-nowrap rounded-md border border-[#2E343E] bg-[#0D0F10] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#C8EA60] shadow-lg"
+                            >
+                              {bar.value} u · ₹{bar.revenueEst.toLocaleString('en-IN')}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        <div className="flex w-full items-end justify-center h-[142px]">
+                          <motion.div
+                            initial={{ scaleY: 0 }}
+                            animate={{ scaleY: 1 }}
+                            transition={{ duration: 0.45, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+                            style={{ height: `${bar.pct}%` }}
+                            className={`w-5 sm:w-6 origin-bottom rounded-t-md transition-all duration-150 ${
+                              isHovered
+                                ? 'bg-[#D9F97A] shadow-[0_0_16px_rgba(200,234,96,0.45)]'
+                                : 'bg-[#C8EA60]'
+                            }`}
+                          />
+                        </div>
+                        <span className="mt-2 w-full truncate text-center text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                          {bar.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </TiltCard>
+
+          {/* Chart 2: Monthly Inventory Levels (Golden-Yellow Polyline #E9C846) */}
+          <TiltCard
+            maxTilt={2.5}
+            glowColor="rgba(233, 200, 70, 0.14)"
+            className="lg:col-span-5 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5"
+          >
+            <div className="flex flex-col justify-between h-full">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-semibold text-[#111418] dark:text-white">
+                  {language === 'hi' ? 'मासिक स्टॉक मूल्य (₹)' : 'Monthly inventory levels'}
+                </h2>
+                <span className="font-mono text-[11px] font-semibold text-[#E9C846] tabular-nums">
+                  {hoveredLineIdx !== null
+                    ? `${monthlySeries.points[hoveredLineIdx].label}: ₹${monthlySeries.points[hoveredLineIdx].value.toLocaleString('en-IN')}`
+                    : `₹${metrics.totalStockValue.toLocaleString('en-IN')}`}
+                </span>
+              </div>
+
+              <div className="mt-4 h-[175px] w-full">
+                <svg
+                  viewBox="0 0 360 165"
+                  className="h-full w-full overflow-visible"
+                  role="img"
+                  aria-label="Monthly inventory levels chart in Indian Rupees"
+                >
+                  <defs>
+                    <linearGradient id="goldAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#E9C846" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="#E9C846" stopOpacity="0.0" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Horizontal Grid Lines + Y Labels */}
+                  {[0, 0.25, 0.5, 0.75, 1].map((step, i) => {
+                    const y = 132 - step * 114;
+                    const labelVal = Math.round(monthlySeries.yMax * step);
+                    return (
+                      <g key={i}>
+                        <line
+                          x1="46"
+                          y1={y}
+                          x2="348"
+                          y2={y}
+                          className="stroke-[#E2E8F0] dark:stroke-[#23272E]"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="40"
+                          y={y + 3}
+                          textAnchor="end"
+                          className="fill-[#94A3B8] dark:fill-[#6E7785] font-mono text-[9px] tabular-nums"
+                        >
+                          {labelVal === 0 ? '0' : `${Math.round(labelVal / 1000)}k`}
+                        </text>
+                      </g>
                     );
                   })}
 
-                  {/* Background 180-deg track */}
-                  <path
-                    d="M 28 110 A 82 82 0 0 1 192 110"
-                    fill="none"
-                    className="stroke-[#E3D5CC] dark:stroke-[#2D2621]"
-                    strokeWidth="12"
-                    strokeLinecap="round"
-                  />
+                  {/* Computed Polyline + Subtle Area Fill */}
+                  {(() => {
+                    const coords = monthlySeries.points.map((pt, idx) => {
+                      const x = 56 + (idx / (monthlySeries.points.length - 1)) * 284;
+                      const y = 132 - (pt.value / monthlySeries.yMax) * 114;
+                      return { ...pt, x, y };
+                    });
+                    const polylinePoints = coords.map((c) => `${c.x},${c.y}`).join(' ');
+                    const areaPath = `M ${coords[0].x},132 L ${coords
+                      .map((c) => `${c.x},${c.y}`)
+                      .join(' L ')} L ${coords[coords.length - 1].x},132 Z`;
 
-                  {/* Segment 1: Healthy Green (#1A932E) */}
-                  {gaugeMetrics.healthyLen > 0 && (
-                    <path
-                      d="M 28 110 A 82 82 0 0 1 192 110"
-                      fill="none"
-                      stroke="#1A932E"
-                      strokeWidth="12"
-                      strokeLinecap="round"
-                      strokeDasharray={`${gaugeMetrics.healthyLen} ${gaugeMetrics.semiCircumference}`}
-                      strokeDashoffset={0}
-                    />
-                  )}
-
-                  {/* Segment 2: Reorder Amber (#E5AE21) */}
-                  {gaugeMetrics.reorderLen > 0 && (
-                    <path
-                      d="M 28 110 A 82 82 0 0 1 192 110"
-                      fill="none"
-                      stroke="#E5AE21"
-                      strokeWidth="12"
-                      strokeLinecap="butt"
-                      strokeDasharray={`${gaugeMetrics.reorderLen} ${gaugeMetrics.semiCircumference}`}
-                      strokeDashoffset={-gaugeMetrics.healthyLen}
-                    />
-                  )}
-
-                  {/* Segment 3: Expiring Coral-Orange (#E65F2B) */}
-                  {gaugeMetrics.urgentLen > 0 && (
-                    <path
-                      d="M 28 110 A 82 82 0 0 1 192 110"
-                      fill="none"
-                      stroke="#E65F2B"
-                      strokeWidth="12"
-                      strokeLinecap="round"
-                      strokeDasharray={`${gaugeMetrics.urgentLen} ${gaugeMetrics.semiCircumference}`}
-                      strokeDashoffset={-(gaugeMetrics.healthyLen + gaugeMetrics.reorderLen)}
-                    />
-                  )}
-
-                  <text
-                    x="110"
-                    y="92"
-                    textAnchor="middle"
-                    className="fill-[#060606] dark:fill-[#F5EFEA] font-display text-[30px] font-bold tabular-nums"
-                  >
-                    {metrics.healthPct}%
-                  </text>
-                  <text
-                    x="110"
-                    y="110"
-                    textAnchor="middle"
-                    className="fill-[#796C64] dark:fill-[#A3968D] text-[11px] font-medium"
-                  >
-                    {language === 'hi' ? 'स्वस्थ स्टॉक' : 'Healthy stock'}
-                  </text>
-
-                  <text
-                    x="22"
-                    y="126"
-                    textAnchor="middle"
-                    className="fill-[#8E8178] font-mono text-[10px]"
-                  >
-                    0
-                  </text>
-                  <text
-                    x="198"
-                    y="126"
-                    textAnchor="middle"
-                    className="fill-[#8E8178] font-mono text-[10px]"
-                  >
-                    100
-                  </text>
+                    return (
+                      <>
+                        <path d={areaPath} fill="url(#goldAreaGrad)" />
+                        <polyline
+                          fill="none"
+                          stroke="#E9C846"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={polylinePoints}
+                        />
+                        {coords.map((c, idx) => {
+                          const active = hoveredLineIdx === idx;
+                          return (
+                            <g
+                              key={c.label}
+                              onMouseEnter={() => setHoveredLineIdx(idx)}
+                              onMouseLeave={() => setHoveredLineIdx(null)}
+                              className="cursor-pointer"
+                            >
+                              <circle cx={c.x} cy={c.y} r="12" fill="transparent" />
+                              <circle
+                                cx={c.x}
+                                cy={c.y}
+                                r={active ? 4.5 : 2.6}
+                                fill={active ? '#FFFFFF' : '#E9C846'}
+                                stroke="#E9C846"
+                                strokeWidth="2"
+                              />
+                              <text
+                                x={c.x}
+                                y="152"
+                                textAnchor="middle"
+                                className={`text-[10px] ${
+                                  active
+                                    ? 'fill-[#E9C846] font-semibold'
+                                    : 'fill-[#64748B] dark:fill-[#8E96A4]'
+                                }`}
+                              >
+                                {c.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
                 </svg>
               </div>
+            </div>
+          </TiltCard>
 
-              {/* Bottom 4-Column Metric Row matching Promage Overall Progress */}
-              <div className="grid grid-cols-4 gap-2 pt-3 border-t border-[#E4D7CE] dark:border-[#2C2621]">
-                <div>
-                  <p className="font-mono text-lg font-bold text-[#060606] dark:text-[#F5EFEA] tabular-nums">
-                    {activeItems.length}
-                  </p>
-                  <p className="text-[11px] text-[#796C64] dark:text-[#9A8E85] truncate">
-                    {language === 'hi' ? 'कुल आइटम' : 'Total SKUs'}
-                  </p>
+          {/* Chart 3: Category Breakdown Thick Donut (Exact MediServe 4 Colors) */}
+          <TiltCard
+            maxTilt={2.5}
+            glowColor="rgba(29, 211, 176, 0.16)"
+            className="lg:col-span-3 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5"
+          >
+            <div className="flex flex-col items-center justify-between h-full">
+              <div className="relative flex items-center justify-center my-1">
+                <svg
+                  viewBox="0 0 120 120"
+                  className="h-[132px] w-[132px] -rotate-90 overflow-visible"
+                  role="img"
+                  aria-label="Category stock distribution donut chart"
+                >
+                  {categoryDonut.map((slice, idx) => {
+                    const isHovered = hoveredSliceIdx === idx;
+                    return (
+                      <circle
+                        key={slice.label}
+                        cx="60"
+                        cy="60"
+                        r={slice.r}
+                        fill="none"
+                        stroke={slice.color}
+                        strokeWidth={isHovered ? 24 : 21}
+                        strokeDasharray={`${slice.length} ${slice.circumference}`}
+                        strokeDashoffset={slice.offset}
+                        onMouseEnter={() => setHoveredSliceIdx(idx)}
+                        onMouseLeave={() => setHoveredSliceIdx(null)}
+                        className="transition-all duration-150 cursor-pointer"
+                      />
+                    );
+                  })}
+                </svg>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="font-mono text-sm font-bold text-[#111418] dark:text-white tabular-nums">
+                    {hoveredSliceIdx !== null
+                      ? `${categoryDonut[hoveredSliceIdx].pct}%`
+                      : `${activeItems.length}`}
+                  </span>
+                  <span className="text-[9px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                    {hoveredSliceIdx !== null
+                      ? categoryDonut[hoveredSliceIdx].label.split(' ')[0]
+                      : 'SKUs'}
+                  </span>
                 </div>
-                <div>
-                  <p className="font-mono text-lg font-bold text-[#1A932E] tabular-nums">
-                    {metrics.healthyCount}
-                  </p>
-                  <p className="text-[11px] text-[#796C64] dark:text-[#9A8E85] truncate">
-                    {language === 'hi' ? 'स्वस्थ' : 'Healthy'}
-                  </p>
-                </div>
-                <div>
-                  <p className="font-mono text-lg font-bold text-[#DFA510] tabular-nums">
-                    {metrics.reorderCount}
-                  </p>
-                  <p className="text-[11px] text-[#796C64] dark:text-[#9A8E85] truncate">
-                    {language === 'hi' ? 'कम स्टॉक' : 'Low stock'}
-                  </p>
-                </div>
-                <div>
-                  <p className="font-mono text-lg font-bold text-[#E65F2B] tabular-nums">
-                    {metrics.urgentCount}
-                  </p>
-                  <p className="text-[11px] text-[#796C64] dark:text-[#9A8E85] truncate">
-                    {language === 'hi' ? 'एक्सपायरी' : 'Expiring'}
-                  </p>
-                </div>
+              </div>
+
+              {/* 2-Column Color Legend matching MediServe */}
+              <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 w-full">
+                {categoryDonut.map((slice, idx) => (
+                  <div
+                    key={slice.label}
+                    onMouseEnter={() => setHoveredSliceIdx(idx)}
+                    onMouseLeave={() => setHoveredSliceIdx(null)}
+                    className="flex items-center gap-1.5 text-[11px] text-[#475569] dark:text-[#A9B2C0] cursor-pointer truncate"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: slice.color }}
+                    />
+                    <span className="truncate">{slice.label}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </TiltCard>
         </section>
 
-        {/* ROW 3: Today's Tasks & Sales Log (7 cols) + Fast-Moving Stacked Bubble Workload (5 cols) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* Left: Today's Tasks & Sales Log (Exact Promage "Today task" card with underlined tabs & orange checkmarks) */}
-          <div className="lg:col-span-7 rounded-2xl border border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] p-5 flex flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-base font-bold text-[#060606] dark:text-[#F5EFEA]">
-                {language === 'hi' ? 'आज के काम और बिक्री लॉग (₹)' : "Today's tasks & sales log"}
-              </h3>
-              <span className="font-mono text-xs text-[#6B5E55] dark:text-[#A3968D] tabular-nums">
-                Sales <strong className="text-[#1A932E]">+₹{metrics.revenue.toLocaleString('en-IN')}</strong>
-                {' · '}
-                In <strong className="text-[#E65F2B]">₹{metrics.stockInValue.toLocaleString('en-IN')}</strong>
-              </span>
+        {/* ROW 3: MediServe "Tracking" Table with Horizontal Stock Level Bars */}
+        <section className="rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-display text-lg font-bold text-[#111418] dark:text-white">
+                {language === 'hi' ? 'स्टॉक ट्रैकिंग' : 'Tracking'}
+              </h2>
+              {statusFocus !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFocus('all')}
+                  className="rounded-md bg-[#0097B2]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:bg-[#0097B2]/25 cursor-pointer"
+                >
+                  Clear filter
+                </button>
+              )}
             </div>
 
-            {/* Underlined Tabs with Soft-Blue Counter Badges (Exact Promage "Today task" tabs) */}
-            <div className="mt-3 flex items-center gap-5 border-b border-[#E2D4CB] dark:border-[#2C2621] overflow-x-auto">
-              {(
-                [
-                  {
-                    id: 'all',
-                    label: language === 'hi' ? 'सभी' : 'All',
-                    count: priorityActions.length + transactions.length,
-                  },
-                  {
-                    id: 'actions',
-                    label: language === 'hi' ? 'शेल्फ काम' : 'Shelf moves',
-                    count: priorityActions.length,
-                  },
-                  {
-                    id: 'sales',
-                    label: language === 'hi' ? 'बिक्री लॉग' : 'Sales log',
-                    count: salesTransactions.length,
-                  },
-                  {
-                    id: 'stock_in',
-                    label: language === 'hi' ? 'स्टॉक आया' : 'Stock in',
-                    count: stockInTransactions.length,
-                  },
-                ] as const
-              ).map((tab) => {
-                const active = taskTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setTaskTab(tab.id)}
-                    className={`relative flex items-center gap-1.5 pb-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'text-[#060606] dark:text-white'
-                        : 'text-[#796C64] dark:text-[#9A8E85] hover:text-[#060606] dark:hover:text-white'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#2B5CE6]/12 px-1.5 font-mono text-[10px] font-bold text-[#2B5CE6] dark:text-[#70A1E5] tabular-nums">
-                      {tab.count}
-                    </span>
-                    {active && (
-                      <motion.span
-                        layoutId="promage-task-tab-underline"
-                        className="absolute bottom-0 inset-x-0 h-[2px] rounded-full bg-[#2B5CE6]"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as 'all' | ItemCategory)}
+                className="h-9 rounded-lg border border-[#CBD5E1] dark:border-[#282E38] bg-[#F8FAFC] dark:bg-[#1B1F26] px-3 text-xs font-medium text-[#111418] dark:text-[#E2E8F0] focus:outline-none focus:border-[#0097B2] cursor-pointer"
+              >
+                <option value="all">{language === 'hi' ? 'सभी कैटेगरी' : 'All Categories'}</option>
+                <option value="dairy">Dairy</option>
+                <option value="bakery">Bakery</option>
+                <option value="packaged">Packaged</option>
+                <option value="staples">Staples</option>
+                <option value="beverages">Beverages</option>
+                <option value="medical">Medical</option>
+              </select>
 
-            {/* Unified Task + Transaction Rows */}
-            <div className="mt-3 flex-1 space-y-1 max-h-[330px] overflow-y-auto pr-0.5">
-              {/* Show Shelf Actions when tab is 'all' or 'actions' */}
-              {(taskTab === 'all' || taskTab === 'actions') && (
-                <AnimatePresence mode="popLayout">
-                  {priorityActions.slice(0, taskTab === 'all' ? 3 : 8).map((act) => (
-                    <motion.div
+              <select
+                aria-label="Simulate expiry horizon"
+                value={dayOffset}
+                onChange={(e) => setDayOffset(Number(e.target.value))}
+                className="h-9 rounded-lg border border-[#CBD5E1] dark:border-[#282E38] bg-[#F8FAFC] dark:bg-[#1B1F26] px-3 text-xs font-medium text-[#111418] dark:text-[#E2E8F0] focus:outline-none focus:border-[#0097B2] cursor-pointer"
+              >
+                <option value={0}>{language === 'hi' ? 'आज (Live)' : 'Today (Live)'}</option>
+                <option value={2}>{language === 'hi' ? '+2 दिन बाद' : 'Simulate +2 days'}</option>
+                <option value={4}>{language === 'hi' ? '+4 दिन बाद' : 'Simulate +4 days'}</option>
+                <option value={7}>{language === 'hi' ? '+7 दिन बाद' : 'Simulate +7 days'}</option>
+              </select>
+
+              <MagneticButton
+                type="button"
+                onClick={() => setActiveTab('chat')}
+                className="group inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0097B2] px-3.5 text-xs font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_18px_rgba(0,151,178,0.4)] transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Mic className="h-3.5 w-3.5" />
+                <span>{language === 'hi' ? 'वॉइस / बिल' : 'Voice / Bill'}</span>
+              </MagneticButton>
+            </div>
+          </div>
+
+          {isLoadingData ? (
+            <div className="space-y-2.5">
+              {[1, 2, 3, 4].map((n) => (
+                <div
+                  key={n}
+                  className="h-12 rounded-lg bg-[#F1F5F9] dark:bg-[#1C2027] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : activeItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-center">
+              <p className="font-display text-base font-semibold text-[#111418] dark:text-white">
+                {language === 'hi'
+                  ? 'स्टॉक खाली है — सैंपल किराना आइटम लोड करें'
+                  : 'No stock items yet — load starter kirana inventory'}
+              </p>
+              <MagneticButton
+                type="button"
+                onClick={seedStarterStock}
+                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0097B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00829A] cursor-pointer"
+              >
+                <PackagePlus className="h-4 w-4" />
+                <span>{copy.loadSampleStock}</span>
+              </MagneticButton>
+            </div>
+          ) : (
+            <div className="overflow-x-auto -mx-2 px-2">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-y border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#1B1F25] text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+                    <th className="py-3 pl-3 pr-3">Name</th>
+                    <th className="py-3 px-3">Category</th>
+                    <th className="py-3 px-3">Expiration Date</th>
+                    <th className="py-3 px-3">Stock Level</th>
+                    <th className="py-3 px-3">Status</th>
+                    <th className="py-3 pl-3 pr-3 text-right">Quick</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#20242B] text-sm">
+                  {trackedItems.map((item) => {
+                    const daysLeft = diffDaysIso(item.expiryDateIso, virtualTodayIso);
+                    const daysStock = item.quantity / Math.max(0.5, item.avgDailySales || 1);
+                    const isCritical = item.quantity === 0 || daysLeft <= 1;
+                    const isLow = !isCritical && (daysLeft <= 3 || item.quantity <= 4 || daysStock < 2.6);
+
+                    const fillPct = Math.max(
+                      10,
+                      Math.min(100, Math.round((item.quantity / Math.max(12, item.avgDailySales * 4)) * 100))
+                    );
+
+                    const barColor = isCritical
+                      ? '#F04452'
+                      : isLow
+                        ? '#F5B72F'
+                        : '#2ED47A';
+
+                    const statusLabel = isCritical
+                      ? daysLeft < 0
+                        ? 'Expired'
+                        : 'Critical'
+                      : isLow
+                        ? daysLeft <= 3
+                          ? `Expiring (${daysLeft}d)`
+                          : 'Low'
+                        : 'In Stock';
+
+                    const statusTextColor = isCritical
+                      ? 'text-[#F04452]'
+                      : isLow
+                        ? 'text-[#D99B0E] dark:text-[#F5B72F]'
+                        : 'text-[#16A34A] dark:text-[#2ED47A]';
+
+                    return (
+                      <tr
+                        key={item.id}
+                        className="group hover:bg-[#F8FAFC] dark:hover:bg-[#1B1F26] transition-colors"
+                      >
+                        <td className="py-3.5 pl-3 pr-3">
+                          <div className="flex items-center gap-3">
+                            <ProductBadge name={item.name} category={item.category} size="sm" />
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-semibold text-[#111418] dark:text-[#F3F5F7] truncate max-w-[190px]">
+                                {item.name}
+                              </p>
+                              <p className="text-[11px] font-mono text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                                {item.quantity} {item.unit} · ₹{item.unitPrice}
+                                {item.discountPercent > 0 ? ` (-${item.discountPercent}%)` : ''}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-xs text-[#475569] dark:text-[#B6C0CE] capitalize whitespace-nowrap">
+                          {item.category}
+                        </td>
+                        <td className="py-3.5 px-3 font-mono text-xs text-[#334155] dark:text-[#D1D8E3] tabular-nums whitespace-nowrap">
+                          {formatShortDate(item.expiryDateIso)}
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <div className="h-2.5 w-32 sm:w-40 overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-[#252A33]">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{ width: `${fillPct}%`, backgroundColor: barColor }}
+                            />
+                          </div>
+                        </td>
+                        <td className={`py-3.5 px-3 text-xs font-semibold whitespace-nowrap ${statusTextColor}`}>
+                          {statusLabel}
+                        </td>
+                        <td className="py-3.5 pl-3 pr-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {daysLeft <= 3 && item.quantity > 0 && item.discountPercent < 10 && (
+                              <AnimatedTooltip label="Apply front-counter discount" side="top">
+                                <motion.button
+                                  type="button"
+                                  whileHover={{ scale: 1.06 }}
+                                  whileTap={{ scale: 0.94 }}
+                                  disabled={busyActionId === item.id}
+                                  onClick={() =>
+                                    handleApplyDiscount(item.id, item.id, daysLeft <= 1 ? 20 : 10)
+                                  }
+                                  className="inline-flex h-7 items-center gap-1 rounded-md bg-[#F5B72F]/16 px-2 text-[11px] font-semibold text-[#D99B0E] dark:text-[#F5B72F] hover:bg-[#F5B72F] hover:text-[#111418] transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  <Tag className="h-3 w-3" />
+                                  <span>{daysLeft <= 1 ? '20%' : '10%'}</span>
+                                </motion.button>
+                              </AnimatedTooltip>
+                            )}
+                            <AnimatedTooltip label="Record 1 unit sold" side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.08 }}
+                                whileTap={{ scale: 0.92 }}
+                                disabled={item.quantity <= 0 || busyActionId === item.id}
+                                onClick={() => handleQuickSale(item.id, item.id, 1, item.name)}
+                                className="inline-flex h-7 items-center gap-0.5 rounded-md border border-[#CBD5E1] dark:border-[#2D333E] bg-white dark:bg-[#1E222A] px-2 text-[11px] font-semibold text-[#111418] dark:text-[#E2E8F0] hover:border-[#0097B2] hover:text-[#0097B2] disabled:opacity-40 transition-colors cursor-pointer"
+                              >
+                                <Minus className="h-3 w-3" />1
+                              </motion.button>
+                            </AnimatedTooltip>
+                            <AnimatedTooltip label="Restock +5 units" side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.08 }}
+                                whileTap={{ scale: 0.92 }}
+                                disabled={busyActionId === item.id}
+                                onClick={() => handleQuickRestock(item.id, item, 5)}
+                                className="inline-flex h-7 items-center gap-0.5 rounded-md bg-[#0097B2] px-2 text-[11px] font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />5
+                              </motion.button>
+                            </AnimatedTooltip>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* ROW 4: Priority Morning Shelf Actions (6 cols) + Today's Sales & Stock Log (6 cols) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Left: Priority Morning Shelf Moves */}
+          <div className="lg:col-span-6 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
+                <h3 className="font-display text-base font-bold text-[#111418] dark:text-white">
+                  {language === 'hi' ? 'सुबह की प्राथमिकता सूची' : 'Morning Action Plan'}
+                </h3>
+                <span className="font-mono text-xs text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                  {priorityActions.length} {language === 'hi' ? 'काम' : 'actions'}
+                </span>
+              </div>
+
+              {priorityActions.length === 0 ? (
+                <div className="flex items-center gap-2.5 py-8 text-sm text-[#16A34A] dark:text-[#2ED47A]">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                  <span>
+                    {language === 'hi'
+                      ? 'सभी आइटम सुरक्षित और पर्याप्त स्टॉक में हैं।'
+                      : 'All stocked items are fresh and above reorder thresholds.'}
+                  </span>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2.5 max-h-[290px] overflow-y-auto pr-1">
+                  {priorityActions.slice(0, 6).map((act) => (
+                    <div
                       key={act.id}
-                      layout
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 rounded-xl px-2 py-2.5 hover:bg-white/70 dark:hover:bg-[#241F1B] transition-colors"
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#1A1E24] p-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                            act.item.discountPercent > 0
-                              ? 'bg-[#E65F2B] border-[#E65F2B] text-white'
-                              : 'border-[#E65F2B] bg-white dark:bg-transparent text-transparent'
-                          }`}
-                        >
-                          <Check className="h-3 w-3 stroke-[3]" />
-                        </span>
                         <ProductBadge name={act.item.name} category={act.item.category} size="sm" />
                         <div className="min-w-0">
-                          <p className="text-[13px] font-semibold text-[#060606] dark:text-[#F5EFEA] truncate">
+                          <p className="text-[13px] font-semibold text-[#111418] dark:text-white truncate">
                             {language === 'hi' ? act.titleHi : act.titleEn}
                           </p>
-                          <p className="text-[11px] text-[#796C64] dark:text-[#9A8E85] truncate">
+                          <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4] truncate">
                             {language === 'hi' ? act.recommendationHi : act.recommendationEn}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {act.suggestedActionType === 'apply_discount' && act.suggestedDiscount && (
+                      <div className="shrink-0">
+                        {act.suggestedActionType === 'apply_discount' && act.suggestedDiscount ? (
                           <button
                             type="button"
                             disabled={act.item.discountPercent >= act.suggestedDiscount}
                             onClick={() =>
                               handleApplyDiscount(act.id, act.item.id, act.suggestedDiscount!)
                             }
-                            className="rounded-full bg-[#E65F2B]/14 px-2.5 py-1 text-[11px] font-semibold text-[#E65F2B] hover:bg-[#E65F2B] hover:text-white disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
+                            className="rounded-lg bg-[#F5B72F]/16 px-3 py-1.5 text-xs font-semibold text-[#D99B0E] dark:text-[#F5B72F] hover:bg-[#F5B72F] hover:text-[#111418] disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
                           >
                             {act.item.discountPercent >= act.suggestedDiscount
                               ? `${act.item.discountPercent}% On`
                               : `Apply ${act.suggestedDiscount}%`}
                           </button>
-                        )}
-                        {act.suggestedActionType === 'reorder' && act.suggestedReorderQty && (
+                        ) : (
                           <button
                             type="button"
                             onClick={() =>
-                              handleQuickRestock(act.id, act.item, act.suggestedReorderQty!)
+                              handleQuickRestock(act.id, act.item, act.suggestedReorderQty || 10)
                             }
-                            className="rounded-full bg-[#E5AE21]/22 px-2.5 py-1 text-[11px] font-semibold text-[#9B7204] dark:text-[#F5CE62] hover:bg-[#E5AE21] hover:text-[#060606] transition-colors cursor-pointer whitespace-nowrap"
+                            className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
                           >
-                            Restock +{act.suggestedReorderQty}
-                          </button>
-                        )}
-                        {act.item.quantity > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickSale(act.id, act.item.id, 1, act.item.name)}
-                            className="rounded-full border border-[#DFD1C8] dark:border-[#342D28] bg-white dark:bg-[#241F1C] px-2.5 py-1 text-[11px] font-semibold text-[#060606] dark:text-[#F5EFEA] hover:border-[#E65F2B] hover:text-[#E65F2B] transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            Sold 1
+                            +{act.suggestedReorderQty || 10} {act.item.unit}
                           </button>
                         )}
                       </div>
-                    </motion.div>
+                    </div>
                   ))}
-                </AnimatePresence>
-              )}
-
-              {/* Show Sales & Stock-In Logs */}
-              {(taskTab === 'all' || taskTab === 'sales' || taskTab === 'stock_in') &&
-                (taskTab === 'sales'
-                  ? salesTransactions
-                  : taskTab === 'stock_in'
-                    ? stockInTransactions
-                    : transactions
-                )
-                  .slice(0, taskTab === 'all' ? 6 : 12)
-                  .map((tx) => {
-                    const matchedItem = activeItems.find((it) => it.id === tx.itemId);
-                    const sourceTag =
-                      tx.source === 'voice'
-                        ? 'Voice'
-                        : tx.source === 'bill_ocr'
-                          ? 'Bill OCR'
-                          : tx.source === 'manual'
-                            ? 'Manual'
-                            : 'Quick';
-                    return (
-                      <motion.div
-                        key={tx.id}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="flex items-center justify-between gap-2.5 rounded-xl px-2 py-2.5 hover:bg-white/70 dark:hover:bg-[#241F1B] transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E65F2B] text-white">
-                            <Check className="h-3 w-3 stroke-[3]" />
-                          </span>
-                          <ProductBadge
-                            name={tx.itemName}
-                            category={matchedItem?.category}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-semibold text-[#060606] dark:text-[#F5EFEA] truncate">
-                              {tx.itemName}
-                            </p>
-                            <p className="text-[11px] font-mono text-[#796C64] dark:text-[#9A8E85] tabular-nums truncate">
-                              {tx.type === 'sale'
-                                ? 'Sold'
-                                : tx.type === 'purchase'
-                                  ? 'Stock in'
-                                  : 'Waste'}{' '}
-                              · {tx.quantity} qty · {sourceTag}
-                              {tx.localTime ? ` · ${tx.localTime}` : ''}
-                            </p>
-                          </div>
-                        </div>
-
-                        <span
-                          className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums shrink-0 ${
-                            tx.type === 'sale'
-                              ? 'bg-[#1A932E]/14 text-[#167A26] dark:text-[#5BE073]'
-                              : tx.type === 'purchase'
-                                ? 'bg-[#E65F2B]/14 text-[#C6491A] dark:text-[#FF956B]'
-                                : 'bg-[#EE201C]/14 text-[#C81B18]'
-                          }`}
-                        >
-                          {tx.type === 'sale' ? '+₹' : tx.type === 'purchase' ? '₹' : '-₹'}
-                          {tx.totalAmount.toLocaleString('en-IN')}
-                        </span>
-                      </motion.div>
-                    );
-                  })}
-
-              {/* Empty state for current tab */}
-              {((taskTab === 'actions' && priorityActions.length === 0) ||
-                (taskTab === 'sales' && salesTransactions.length === 0) ||
-                (taskTab === 'stock_in' && stockInTransactions.length === 0) ||
-                (taskTab === 'all' && priorityActions.length === 0 && transactions.length === 0)) && (
-                <div className="py-8 text-center space-y-2.5">
-                  <CheckCircle2 className="mx-auto h-7 w-7 text-[#1A932E]" />
-                  <p className="text-xs text-[#6B5E55] dark:text-[#9A8E85]">
-                    {taskTab === 'actions'
-                      ? language === 'hi'
-                        ? 'आज कोई तत्काल अलर्ट नहीं है।'
-                        : 'All shelves look healthy today.'
-                      : language === 'hi'
-                        ? 'इस टैब में अभी कोई लॉग नहीं है।'
-                        : 'No entries logged in this tab yet.'}
-                  </p>
-                  {activeItems.length > 0 && taskTab !== 'actions' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleQuickSale('log-first-sale', activeItems[0].id, 1, activeItems[0].name)
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#E65F2B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#D55220] cursor-pointer"
-                    >
-                      <ShoppingBag className="h-3.5 w-3.5" />
-                      <span>Log 1 {activeItems[0].name} sale</span>
-                    </button>
-                  )}
                 </div>
               )}
             </div>
 
-            {/* Compact Evening Catch-Up Strip inside card footer when relevant */}
+            {/* Compact Evening 1-Tap Check-Up */}
             {eveningCandidate && (
-              <div className="mt-3 pt-3 border-t border-[#E2D4CB] dark:border-[#2C2621] flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ProductBadge
-                    name={eveningCandidate.name}
-                    category={eveningCandidate.category}
-                    size="sm"
-                  />
-                  <p className="text-xs font-medium text-[#060606] dark:text-[#F5EFEA] truncate">
-                    {language === 'hi'
-                      ? `क्या आज सभी ${eveningCandidate.quantity} ${eveningCandidate.name} बिक गए?`
-                      : `Evening check: Did all ${eveningCandidate.quantity} ${eveningCandidate.name} sell?`}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#0097B2]/30 bg-[#0097B2]/8 px-3.5 py-2.5 text-xs">
+                <span className="text-[#111418] dark:text-[#D8E1EC]">
+                  {language === 'hi'
+                    ? `शाम की जांच: क्या ${eveningCandidate.name} के 2 बिके?`
+                    : `Evening check: Did 2 ${eveningCandidate.name} sell today?`}
+                </span>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={async () => {
-                      await recordSale(eveningCandidate.id, eveningCandidate.quantity, 'quick_action');
-                      showToast(`Marked all ${eveningCandidate.quantity} ${eveningCandidate.name} sold.`);
+                      await handleQuickSale(
+                        `eve_${eveningCandidate.id}`,
+                        eveningCandidate.id,
+                        Math.min(2, eveningCandidate.quantity),
+                        eveningCandidate.name
+                      );
+                      setEveningDismissedId(eveningCandidate.id);
                     }}
-                    className="rounded-full bg-[#E65F2B] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#D55220] cursor-pointer"
+                    className="rounded-md bg-[#0097B2] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#00829A] cursor-pointer"
                   >
-                    {copy.allSold}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const half = Math.max(1, Math.floor(eveningCandidate.quantity / 2));
-                      await recordSale(eveningCandidate.id, half, 'quick_action');
-                      showToast(`Logged ${half} ${eveningCandidate.name} sold.`);
-                    }}
-                    className="rounded-full bg-white dark:bg-[#241F1C] border border-[#DFD1C8] dark:border-[#342D28] px-2.5 py-1 text-[11px] font-semibold text-[#060606] dark:text-[#F5EFEA] hover:border-[#E65F2B] cursor-pointer"
-                  >
-                    {copy.soldHalf}
+                    Yes, log sale
                   </button>
                   <button
                     type="button"
                     onClick={() => setEveningDismissedId(eveningCandidate.id)}
-                    className="rounded-full px-2 py-1 text-[11px] font-medium text-[#796C64] hover:text-[#060606] dark:hover:text-white cursor-pointer"
+                    className="text-[11px] font-medium text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white cursor-pointer"
                   >
-                    {copy.noneSold}
+                    Dismiss
                   </button>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Right: Fast-Moving Velocity Stacked Bubble Chart (Exact Promage "Projects Workload") */}
-          <TiltCard
-            maxTilt={3}
-            glowColor="rgba(230, 95, 43, 0.14)"
-            className="lg:col-span-5 rounded-2xl border border-white/75 dark:border-[#2A2420] bg-[#F5EFEA]/90 dark:bg-[#1C1815] p-5"
-          >
-            <div className="flex flex-col justify-between h-full">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-display text-base font-bold text-[#060606] dark:text-[#F5EFEA]">
-                    {language === 'hi' ? 'तेज़ बिकने वाले आइटम' : 'Fast-Moving Workload'}
-                  </h3>
-                  <p className="text-[11px] text-[#796C64] dark:text-[#9A8E85]">
-                    {hoveredBubbleId
-                      ? (() => {
-                          const found = bubbleColumns.find((b) => b.id === hoveredBubbleId);
-                          return found
-                            ? `${found.fullName} · ${found.dailySales}/day · ₹${found.unitPrice}`
-                            : 'Daily units sold per SKU';
-                        })()
-                      : language === 'hi'
-                        ? 'रोज़ाना औसत बिक्री (यूनिट/दिन)'
-                        : 'Average daily units sold per top SKU'}
-                  </p>
-                </div>
-                <span className="rounded-full bg-white dark:bg-[#241F1C] border border-white/80 dark:border-[#2E2722] px-3 py-1 text-[11px] font-semibold text-[#060606] dark:text-[#F5EFEA] whitespace-nowrap">
-                  {language === 'hi' ? 'दैनिक गति' : 'Daily pace'}
-                </span>
+          {/* Right: Today's Sales & Stock Log (₹) */}
+          <div className="lg:col-span-6 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="h-4 w-4 text-[#0097B2]" />
+                <h3 className="font-display text-base font-bold text-[#111418] dark:text-white">
+                  {language === 'hi' ? 'आज की बिक्री और स्टॉक लॉग (₹)' : "Today's Sales & Stock Log"}
+                </h3>
               </div>
+              <span className="font-mono text-xs text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                Sales <strong className="text-[#2ED47A]">+₹{metrics.revenue.toLocaleString('en-IN')}</strong>
+                {' · '}
+                In <strong className="text-[#0097B2] dark:text-[#1DD3B0]">₹{metrics.stockInValue.toLocaleString('en-IN')}</strong>
+              </span>
+            </div>
 
-              {bubbleColumns.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center py-12 text-xs text-[#796C64]">
-                  Add items to view daily velocity bubbles
-                </div>
-              ) : (
-                <div className="mt-6 flex items-end justify-between gap-2 sm:gap-3 pt-4 pb-1 px-1">
-                  {bubbleColumns.map((col) => {
-                    const isHovered = hoveredBubbleId === col.id;
-                    return (
-                      <div
-                        key={col.id}
-                        onMouseEnter={() => setHoveredBubbleId(col.id)}
-                        onMouseLeave={() => setHoveredBubbleId(null)}
-                        className="flex flex-1 flex-col items-center gap-2 cursor-pointer"
-                      >
-                        <div className="flex flex-col items-center gap-1.5">
-                          {/* Top Solid Circle (Coral-Orange for Peak SKU, Jet-Black for others) */}
-                          <motion.div
-                            whileHover={{ scale: 1.14, y: -2 }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-                            className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full font-mono text-xs font-bold shadow-xs transition-colors tabular-nums ${
-                              col.isPeak
-                                ? 'bg-[#E65F2B] text-white shadow-[#E65F2B]/35'
-                                : isHovered
-                                  ? 'bg-[#E65F2B] text-white'
-                                  : 'bg-[#060606] text-white dark:bg-[#F5EFEA] dark:text-[#060606]'
-                            }`}
-                          >
-                            {String(col.dailySales).padStart(2, '0')}
-                          </motion.div>
-
-                          {/* Outlined Stacked Circles beneath matching Promage Workload */}
-                          {Array.from({ length: Math.max(1, col.bubbles - 1) }).map((_, idx) => (
-                            <span
-                              key={idx}
-                              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-full border transition-colors ${
-                                col.isPeak || isHovered
-                                  ? 'border-[#E65F2B]/65 bg-[#E65F2B]/6'
-                                  : 'border-[#060606]/65 dark:border-[#9A8E85]/65 bg-transparent'
-                              }`}
-                            />
-                          ))}
-                        </div>
-
-                        <div className="mt-1 flex flex-col items-center gap-1">
-                          <span className="text-[11px] font-semibold text-[#4D433C] dark:text-[#BFB5AD] truncate max-w-[54px]">
-                            {col.shortName}
-                          </span>
+            {transactions.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
+                <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi'
+                    ? 'अभी तक कोई बिक्री या स्टॉक लॉग नहीं हुआ।'
+                    : 'No sales or restocks recorded yet today.'}
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-3 flex-1 divide-y divide-[#E2E8F0] dark:divide-[#20242B] max-h-[340px] overflow-y-auto pr-1">
+                {transactions.slice(0, 14).map((tx) => {
+                  const isSale = tx.type === 'sale';
+                  const matchedItem = items.find((i) => i.id === tx.itemId);
+                  return (
+                    <li
+                      key={tx.id}
+                      className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProductBadge
+                          name={tx.itemName}
+                          category={matchedItem?.category || 'packaged'}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#111418] dark:text-[#F3F5F7] truncate">
+                            {isSale ? 'Sold' : 'Added'} {tx.quantity} {matchedItem?.unit || 'units'} · {tx.itemName}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4]">
+                            {tx.source === 'voice'
+                              ? 'Hindi Voice'
+                              : tx.source === 'bill_ocr'
+                                ? 'Bill OCR'
+                                : tx.source === 'manual'
+                                  ? 'Manual Entry'
+                                  : 'Quick Tap'}
+                            {tx.localTime ? ` · ${tx.localTime}` : ''}
+                          </p>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </TiltCard>
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                          isSale
+                            ? 'text-[#16A34A] dark:text-[#2ED47A]'
+                            : 'text-[#0097B2] dark:text-[#1DD3B0]'
+                        }`}
+                      >
+                        {isSale ? '+' : ''}₹{tx.totalAmount.toLocaleString('en-IN')}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </section>
       </div>
     </div>
