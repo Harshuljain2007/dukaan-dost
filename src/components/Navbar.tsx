@@ -4,13 +4,15 @@ import {
   CalendarCheck2,
   Cloud,
   Globe,
+  Home,
+  LayoutGrid,
   LogIn,
   LogOut,
   Menu,
   Mic,
   Moon,
   Package,
-  Store,
+  Settings,
   Sun,
   X,
 } from 'lucide-react';
@@ -43,11 +45,15 @@ export const Navbar: React.FC = () => {
   const copy = t(language);
   const urgentCount = dailyActions.filter((a) => a.urgency === 'urgent').length;
 
-  const navItems: { id: ActiveTab; label: string }[] = [
-    { id: 'overview', label: copy.navOverview },
-    { id: 'plan', label: copy.navPlan },
-    { id: 'chat', label: copy.navChat },
-    { id: 'stock', label: copy.navStock },
+  const railItems: {
+    id: ActiveTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'overview', label: language === 'hi' ? 'होम' : 'Home', icon: Home },
+    { id: 'plan', label: language === 'hi' ? 'डैशबोर्ड' : 'Tracking', icon: LayoutGrid },
+    { id: 'chat', label: language === 'hi' ? 'वॉइस' : 'Voice', icon: Mic },
+    { id: 'stock', label: language === 'hi' ? 'स्टॉक' : 'Stock', icon: Package },
   ];
 
   const handleOpenEditShop = () => {
@@ -64,105 +70,149 @@ export const Navbar: React.FC = () => {
 
   return (
     <>
-      {/* Desktop & Mobile Top Navigation Bar (Strict 3-zone Top Bar Contract) */}
-      <header className="sticky top-0 z-30 border-b border-[#E6E2EE] dark:border-[#252A3D] bg-[#FFFFFF]/88 dark:bg-[#11131C]/88 backdrop-blur-md">
-        <div className="mx-auto flex h-14 md:h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Single text element wordmark */}
+      {/* Desktop Left Vertical Obsidian Icon Rail (Matching Reference Sidebar) */}
+      <aside
+        aria-label="Primary sidebar navigation"
+        className="hidden md:flex fixed inset-y-0 left-0 z-30 w-[88px] flex-col items-center justify-between border-r border-[#E2E5EA] dark:border-[#24272C] bg-white dark:bg-[#191B1E] py-5 select-none"
+      >
+        <div className="flex flex-col items-center w-full gap-6">
+          {/* Crisp Monogram Brand Mark */}
           <button
             type="button"
-            onClick={() => setActiveTab('overview')}
-            className="font-display text-lg font-bold tracking-tight text-[#1F2430] dark:text-[#F2F1F7] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D7A5F] rounded-md px-1 -ml-1"
+            onClick={() => setActiveTab('plan')}
+            title="Dukaan Dost"
+            className="group relative flex h-11 w-11 items-center justify-center rounded-xl text-[#14171A] dark:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0097B2] cursor-pointer"
           >
-            {copy.brand}
+            <span className="font-display text-xl font-bold tracking-tight">DD</span>
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#0097B2]"
+            />
           </button>
 
-          {/* Zone 2: 4 clean single-line text nav links (Desktop) */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
-          >
-            {navItems.map((item) => {
+          {/* Vertical Icon + Label Nav Stack */}
+          <nav className="flex flex-col items-center w-full gap-3 px-2">
+            {railItems.map((item) => {
+              const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`relative py-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    isActive
-                      ? 'text-[#1F2430] dark:text-[#FFFFFF]'
-                      : 'text-[#5B6070] hover:text-[#1F2430] dark:text-[#A3A7BC] dark:hover:text-[#F2F1F7]'
-                  }`}
+                  className="group relative flex w-full flex-col items-center gap-1.5 py-1 focus-visible:outline-none cursor-pointer"
                 >
-                  <span>{item.label}</span>
-                  {item.id === 'plan' && urgentCount > 0 && (
-                    <span className="ml-1.5 font-mono text-xs font-semibold text-[#B43D4B] dark:text-[#F9A8B4] tabular-nums">
-                      ({urgentCount})
-                    </span>
-                  )}
-                  {isActive && (
-                    <motion.span
-                      layoutId="desktop-nav-indicator"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-x-0 -bottom-[17px] h-[2px] bg-[#2D7A5F] dark:bg-[#8CE0BD]"
-                    />
-                  )}
+                  <div
+                    className={`relative flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-150 ${
+                      isActive
+                        ? 'bg-[#0097B2] text-white shadow-md shadow-[#0097B2]/25'
+                        : 'text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] hover:text-[#14171A] dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                    {item.id === 'plan' && urgentCount > 0 && !isActive && (
+                      <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EF4444] px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                        {urgentCount}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      isActive
+                        ? 'text-[#14171A] dark:text-white font-semibold'
+                        : 'text-[#6B7280] dark:text-[#8E95A2] group-hover:text-[#14171A] dark:group-hover:text-[#D1D5DB]'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
                 </button>
               );
             })}
-          </nav>
 
-          {/* Zone 3: Single Primary Action (Desktop) / Compact Menu Trigger (Mobile) */}
-          <div className="flex items-center shrink-0">
-            <div className="hidden md:flex items-center">
-              {user ? (
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(true)}
-                  className="inline-flex items-center gap-2.5 rounded-xl border border-[#DFD8F7] dark:border-[#343252] bg-[#F2EFFB] dark:bg-[#211E33] px-3.5 py-2 text-sm font-medium text-[#372B66] dark:text-[#DDD6FE] hover:bg-[#E8E2F8] dark:hover:bg-[#2B2742] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={profile?.ownerName || 'Shopkeeper'}
-                      referrerPolicy="no-referrer"
-                      className="h-5 w-5 rounded-full object-cover"
-                    />
-                  ) : (
-                    <Store className="h-4 w-4 text-[#2D7A5F] dark:text-[#8CE0BD]" />
-                  )}
-                  <span className="max-w-[140px] truncate">
-                    {profile?.shopName || user.displayName || 'My Shop'}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={loginWithGoogle}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#BFE4D0] dark:border-[#2C5446] bg-[#DFF3EA] dark:bg-[#1C382F] px-4 py-2 text-sm font-semibold text-[#14533C] dark:text-[#A4ECCC] hover:bg-[#CEEBD9] dark:hover:bg-[#24483C] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <LogIn className="h-4 w-4" />
-                  <span>{copy.signIn}</span>
-                </button>
-              )}
-            </div>
-
+            {/* Settings Drawer Trigger */}
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              aria-label="Open menu and settings"
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#3F4454] dark:text-[#D9DAE6] hover:bg-[#F2EFFB] dark:hover:bg-[#211E33] transition-colors cursor-pointer"
+              className="group flex w-full flex-col items-center gap-1.5 py-1 focus-visible:outline-none cursor-pointer"
             >
-              <Menu className="h-5 w-5" />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] hover:text-[#14171A] dark:hover:text-white transition-colors">
+                <Settings className="h-5 w-5" />
+              </div>
+              <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] group-hover:text-[#14171A] dark:group-hover:text-[#D1D5DB] whitespace-nowrap">
+                {language === 'hi' ? 'सेटिंग्स' : 'Settings'}
+              </span>
             </button>
-          </div>
+          </nav>
+        </div>
+
+        {/* Bottom Auth Action (Matches Reference Logout Slot) */}
+        <div className="w-full px-2">
+          {user ? (
+            <button
+              type="button"
+              onClick={logout}
+              className="group flex w-full flex-col items-center gap-1.5 py-1 cursor-pointer"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#FEE2E2] dark:hover:bg-[#2D1B1E] hover:text-[#DC2626] dark:hover:text-[#F87171] transition-colors">
+                <LogOut className="h-5 w-5" />
+              </div>
+              <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] whitespace-nowrap">
+                {language === 'hi' ? 'लॉगआउट' : 'Logout'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={loginWithGoogle}
+              className="group flex w-full flex-col items-center gap-1.5 py-1 cursor-pointer"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#0097B2]/15 hover:text-[#0097B2] dark:hover:text-[#38BDF8] transition-colors">
+                <LogIn className="h-5 w-5" />
+              </div>
+              <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] whitespace-nowrap">
+                {language === 'hi' ? 'साइन इन' : 'Sign In'}
+              </span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile Compact Top Header (<= 56px) */}
+      <header className="md:hidden sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#E2E5EA] dark:border-[#24272C] bg-white/92 dark:bg-[#141619]/92 backdrop-blur-md px-4">
+        <button
+          type="button"
+          onClick={() => setActiveTab('plan')}
+          className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-[#14171A] dark:text-white cursor-pointer"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0097B2] text-xs font-bold text-white">
+            DD
+          </span>
+          <span>{copy.brand}</span>
+        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLanguage(language === 'en' ? 'hi' : 'en')}
+            className="rounded-lg border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F4F5F7] dark:bg-[#1E2125] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] cursor-pointer"
+          >
+            {language === 'en' ? 'हिन्दी' : 'EN'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open menu and settings"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-[#4B5563] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] cursor-pointer"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
         </div>
       </header>
 
       {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Ergonomics) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#E6E2EE] dark:border-[#252A3D] bg-[#FFFFFF]/95 dark:bg-[#151824]/95 backdrop-blur-md pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#E2E5EA] dark:border-[#24272C] bg-white/95 dark:bg-[#16181B]/95 backdrop-blur-md pb-safe"
       >
         <div className="grid grid-cols-4 h-16 items-center">
           <button
@@ -170,13 +220,13 @@ export const Navbar: React.FC = () => {
             onClick={() => setActiveTab('plan')}
             className={`flex flex-col items-center justify-center min-h-[44px] gap-1 transition-colors cursor-pointer ${
               activeTab === 'plan'
-                ? 'text-[#246A52] dark:text-[#8CE0BD]'
-                : 'text-[#6A6F82] dark:text-[#969AB0]'
+                ? 'text-[#0097B2]'
+                : 'text-[#6B7280] dark:text-[#8E95A2]'
             }`}
           >
             <CalendarCheck2 className="h-5 w-5" />
-            <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
-              {language === 'hi' ? 'योजना' : 'Plan'}
+            <span className="text-[11px] font-medium whitespace-nowrap">
+              {language === 'hi' ? 'डैशबोर्ड' : 'Tracking'}
             </span>
           </button>
 
@@ -185,12 +235,12 @@ export const Navbar: React.FC = () => {
             onClick={() => setActiveTab('chat')}
             className={`flex flex-col items-center justify-center min-h-[44px] gap-1 transition-colors cursor-pointer ${
               activeTab === 'chat'
-                ? 'text-[#246A52] dark:text-[#8CE0BD]'
-                : 'text-[#6A6F82] dark:text-[#969AB0]'
+                ? 'text-[#0097B2]'
+                : 'text-[#6B7280] dark:text-[#8E95A2]'
             }`}
           >
             <Mic className="h-5 w-5" />
-            <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
+            <span className="text-[11px] font-medium whitespace-nowrap">
               {language === 'hi' ? 'वॉइस' : 'Voice'}
             </span>
           </button>
@@ -200,12 +250,12 @@ export const Navbar: React.FC = () => {
             onClick={() => setActiveTab('stock')}
             className={`flex flex-col items-center justify-center min-h-[44px] gap-1 transition-colors cursor-pointer ${
               activeTab === 'stock'
-                ? 'text-[#246A52] dark:text-[#8CE0BD]'
-                : 'text-[#6A6F82] dark:text-[#969AB0]'
+                ? 'text-[#0097B2]'
+                : 'text-[#6B7280] dark:text-[#8E95A2]'
             }`}
           >
             <Package className="h-5 w-5" />
-            <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
+            <span className="text-[11px] font-medium whitespace-nowrap">
               {language === 'hi' ? 'स्टॉक' : 'Stock'}
             </span>
           </button>
@@ -215,19 +265,19 @@ export const Navbar: React.FC = () => {
             onClick={() => setDrawerOpen(true)}
             className={`flex flex-col items-center justify-center min-h-[44px] gap-1 transition-colors cursor-pointer ${
               drawerOpen
-                ? 'text-[#246A52] dark:text-[#8CE0BD]'
-                : 'text-[#6A6F82] dark:text-[#969AB0]'
+                ? 'text-[#0097B2]'
+                : 'text-[#6B7280] dark:text-[#8E95A2]'
             }`}
           >
-            <Menu className="h-5 w-5" />
-            <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
-              {language === 'hi' ? 'मेनू' : 'Menu'}
+            <Settings className="h-5 w-5" />
+            <span className="text-[11px] font-medium whitespace-nowrap">
+              {language === 'hi' ? 'सेटिंग्स' : 'Settings'}
             </span>
           </button>
         </div>
       </nav>
 
-      {/* Responsive Bottom Sheet (Mobile) / Slide-over Drawer (Desktop) */}
+      {/* Responsive Settings & Account Slide-over Drawer */}
       <AnimatePresence>
         {drawerOpen && (
           <div className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end">
@@ -237,7 +287,7 @@ export const Navbar: React.FC = () => {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
               onClick={() => setDrawerOpen(false)}
-              className="fixed inset-0 bg-[#181A24]/45 backdrop-blur-xs"
+              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
             />
 
             <motion.aside
@@ -245,17 +295,16 @@ export const Navbar: React.FC = () => {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: '100%', opacity: 0.9 }}
               transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-              className="relative z-10 w-full md:w-[380px] max-h-[88vh] md:max-h-full overflow-y-auto rounded-t-3xl md:rounded-none md:border-l border-[#E6E2EE] dark:border-[#292E42] bg-[#FFFFFF] dark:bg-[#181B27] p-6 pb-8 shadow-2xl"
+              className="relative z-10 w-full md:w-[380px] max-h-[88vh] md:max-h-full overflow-y-auto rounded-t-3xl md:rounded-none md:border-l border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-6 pb-8 shadow-2xl"
             >
-              {/* Mobile drag handle */}
-              <div className="md:hidden mx-auto mb-4 h-1.5 w-10 rounded-full bg-[#DFD8F7] dark:bg-[#343A52]" />
+              <div className="md:hidden mx-auto mb-4 h-1.5 w-10 rounded-full bg-[#D1D5DB] dark:bg-[#343840]" />
 
-              <div className="flex items-center justify-between pb-4 border-b border-[#E6E2EE] dark:border-[#292E42]">
+              <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB] dark:border-[#26292F]">
                 <div>
-                  <h2 className="font-display text-lg font-semibold text-[#1F2430] dark:text-[#F2F1F7]">
+                  <h2 className="font-display text-lg font-semibold text-[#14171A] dark:text-white">
                     {language === 'hi' ? 'दुकान सेटिंग्स' : 'Shop Settings'}
                   </h2>
-                  <p className="text-xs text-[#5B6070] dark:text-[#A3A7BC] mt-0.5">
+                  <p className="text-xs text-[#6B7280] dark:text-[#8E95A2] mt-0.5">
                     {isDemoMode ? copy.demoSandbox : copy.cloudSynced}
                   </p>
                 </div>
@@ -263,7 +312,7 @@ export const Navbar: React.FC = () => {
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Close settings"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#5B6070] hover:bg-[#F2EFFB] dark:hover:bg-[#23273A] cursor-pointer"
+                  className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[#6B7280] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -271,7 +320,7 @@ export const Navbar: React.FC = () => {
 
               <div className="mt-6 space-y-6">
                 {/* Account Block */}
-                <div className="rounded-2xl border border-[#DFD8F7] dark:border-[#343252] bg-[#F5F2FC] dark:bg-[#211E33] p-4">
+                <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#141619] p-4">
                   {user ? (
                     <div className="space-y-3">
                       <div className="flex items-center gap-3">
@@ -280,18 +329,18 @@ export const Navbar: React.FC = () => {
                             src={user.photoURL}
                             alt={profile?.ownerName || 'Owner'}
                             referrerPolicy="no-referrer"
-                            className="h-11 w-11 rounded-full object-cover"
+                            className="h-11 w-11 rounded-full object-cover border border-[#2B2F36]"
                           />
                         ) : (
-                          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#DFF3EA] dark:bg-[#1E3B31] text-[#14533C] dark:text-[#8CE0BD] font-semibold">
+                          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#0097B2]/20 text-[#0097B2] font-semibold">
                             {(profile?.ownerName || 'D')[0]}
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-[#1F2430] dark:text-[#F2F1F7] truncate">
+                          <p className="text-sm font-semibold text-[#14171A] dark:text-white truncate">
                             {profile?.shopName || 'My Kirana Store'}
                           </p>
-                          <p className="text-xs text-[#5B6070] dark:text-[#A3A7BC] truncate">
+                          <p className="text-xs text-[#6B7280] dark:text-[#8E95A2] truncate">
                             {user.email}
                           </p>
                         </div>
@@ -305,11 +354,11 @@ export const Navbar: React.FC = () => {
                             value={shopNameDraft}
                             onChange={(e) => setShopNameDraft(e.target.value)}
                             placeholder="Shop name"
-                            className="flex-1 rounded-xl border border-[#D4CEE8] dark:border-[#3C415C] bg-white dark:bg-[#141722] px-3 py-2 text-sm text-[#1F2430] dark:text-[#F2F1F7]"
+                            className="flex-1 rounded-xl border border-[#D1D5DB] dark:border-[#2F333B] bg-white dark:bg-[#1E2125] px-3 py-2 text-sm text-[#14171A] dark:text-white"
                           />
                           <button
                             type="submit"
-                            className="rounded-xl bg-[#2D7A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#24664F] cursor-pointer"
+                            className="rounded-xl bg-[#0097B2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#00829A] cursor-pointer"
                           >
                             Save
                           </button>
@@ -319,7 +368,7 @@ export const Navbar: React.FC = () => {
                           <button
                             type="button"
                             onClick={handleOpenEditShop}
-                            className="text-xs font-semibold text-[#246A52] dark:text-[#8CE0BD] hover:underline cursor-pointer"
+                            className="text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
                           >
                             {language === 'hi' ? 'दुकान का नाम बदलें' : 'Rename shop'}
                           </button>
@@ -329,7 +378,7 @@ export const Navbar: React.FC = () => {
                               await logout();
                               setDrawerOpen(false);
                             }}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5B6070] dark:text-[#A3A7BC] hover:text-[#9F2D3A] dark:hover:text-[#F9A8B4] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B7280] dark:text-[#8E95A2] hover:text-[#EF4444] cursor-pointer"
                           >
                             <LogOut className="h-3.5 w-3.5" />
                             <span>{copy.signOut}</span>
@@ -340,12 +389,12 @@ export const Navbar: React.FC = () => {
                   ) : (
                     <div className="space-y-3">
                       <div className="flex items-start gap-3">
-                        <Cloud className="h-5 w-5 text-[#2D7A5F] dark:text-[#8CE0BD] shrink-0 mt-0.5" />
+                        <Cloud className="h-5 w-5 text-[#0097B2] shrink-0 mt-0.5" />
                         <div>
-                          <p className="text-sm font-semibold text-[#1F2430] dark:text-[#F2F1F7]">
+                          <p className="text-sm font-semibold text-[#14171A] dark:text-white">
                             {language === 'hi' ? 'क्लाउड में डेटा सुरक्षित रखें' : 'Sync your shop in real time'}
                           </p>
-                          <p className="text-xs text-[#5B6070] dark:text-[#B5B9CC] mt-1">
+                          <p className="text-xs text-[#6B7280] dark:text-[#8E95A2] mt-1">
                             {copy.saveToCloud}
                           </p>
                         </div>
@@ -356,7 +405,7 @@ export const Navbar: React.FC = () => {
                           await loginWithGoogle();
                           setDrawerOpen(false);
                         }}
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2D7A5F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#24664F] transition-colors cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0097B2] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer"
                       >
                         <LogIn className="h-4 w-4" />
                         <span>{language === 'hi' ? 'Google से साइन इन करें' : 'Continue with Google'}</span>
@@ -365,26 +414,26 @@ export const Navbar: React.FC = () => {
                   )}
                 </div>
 
-                {/* Appearance (Dark Mode) */}
-                <div className="flex items-center justify-between py-2 border-b border-[#E6E2EE] dark:border-[#292E42]">
+                {/* Appearance (Obsidian Dark / Light) */}
+                <div className="flex items-center justify-between py-2 border-b border-[#E5E7EB] dark:border-[#26292F]">
                   <div className="flex items-center gap-3">
                     {theme === 'dark' ? (
-                      <Moon className="h-4 w-4 text-[#A3A7BC]" />
+                      <Moon className="h-4 w-4 text-[#C8E051]" />
                     ) : (
-                      <Sun className="h-4 w-4 text-[#5B6070]" />
+                      <Sun className="h-4 w-4 text-[#D97706]" />
                     )}
-                    <span className="text-sm font-medium text-[#1F2430] dark:text-[#E5E6F0]">
-                      {language === 'hi' ? 'थीम (डार्क / लाइट)' : 'Appearance'}
+                    <span className="text-sm font-medium text-[#14171A] dark:text-[#E5E7EB]">
+                      {language === 'hi' ? 'थीम' : 'Theme'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 rounded-xl bg-[#F2EFFB] dark:bg-[#222638] p-1">
+                  <div className="flex items-center gap-1 rounded-xl bg-[#F3F4F6] dark:bg-[#141619] border border-[#E5E7EB] dark:border-[#26292F] p-1">
                     <button
                       type="button"
                       onClick={() => theme === 'dark' && toggleTheme()}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                         theme === 'light'
-                          ? 'bg-white text-[#1F2430] shadow-xs'
-                          : 'text-[#A3A7BC] hover:text-white'
+                          ? 'bg-white text-[#14171A] shadow-xs'
+                          : 'text-[#8E95A2] hover:text-white'
                       }`}
                     >
                       Light
@@ -394,8 +443,8 @@ export const Navbar: React.FC = () => {
                       onClick={() => theme === 'light' && toggleTheme()}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                         theme === 'dark'
-                          ? 'bg-[#11131C] text-[#F2F1F7] shadow-xs'
-                          : 'text-[#5B6070] hover:text-[#1F2430]'
+                          ? 'bg-[#0097B2] text-white shadow-xs'
+                          : 'text-[#6B7280] hover:text-[#14171A]'
                       }`}
                     >
                       Dark
@@ -404,21 +453,21 @@ export const Navbar: React.FC = () => {
                 </div>
 
                 {/* Language Toggle */}
-                <div className="flex items-center justify-between py-2 border-b border-[#E6E2EE] dark:border-[#292E42]">
+                <div className="flex items-center justify-between py-2 border-b border-[#E5E7EB] dark:border-[#26292F]">
                   <div className="flex items-center gap-3">
-                    <Globe className="h-4 w-4 text-[#5B6070] dark:text-[#A3A7BC]" />
-                    <span className="text-sm font-medium text-[#1F2430] dark:text-[#E5E6F0]">
+                    <Globe className="h-4 w-4 text-[#6B7280] dark:text-[#8E95A2]" />
+                    <span className="text-sm font-medium text-[#14171A] dark:text-[#E5E7EB]">
                       {language === 'hi' ? 'भाषा' : 'Language'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 rounded-xl bg-[#F2EFFB] dark:bg-[#222638] p-1">
+                  <div className="flex items-center gap-1 rounded-xl bg-[#F3F4F6] dark:bg-[#141619] border border-[#E5E7EB] dark:border-[#26292F] p-1">
                     <button
                       type="button"
                       onClick={() => setLanguage('en')}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                         language === 'en'
-                          ? 'bg-white dark:bg-[#11131C] text-[#1F2430] dark:text-[#F2F1F7] shadow-xs'
-                          : 'text-[#5B6070] dark:text-[#A3A7BC]'
+                          ? 'bg-white dark:bg-[#0097B2] text-[#14171A] dark:text-white shadow-xs'
+                          : 'text-[#6B7280] dark:text-[#8E95A2]'
                       }`}
                     >
                       English
@@ -428,8 +477,8 @@ export const Navbar: React.FC = () => {
                       onClick={() => setLanguage('hi')}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                         language === 'hi'
-                          ? 'bg-white dark:bg-[#11131C] text-[#1F2430] dark:text-[#F2F1F7] shadow-xs'
-                          : 'text-[#5B6070] dark:text-[#A3A7BC]'
+                          ? 'bg-white dark:bg-[#0097B2] text-[#14171A] dark:text-white shadow-xs'
+                          : 'text-[#6B7280] dark:text-[#8E95A2]'
                       }`}
                     >
                       हिन्दी
@@ -440,14 +489,14 @@ export const Navbar: React.FC = () => {
                 {/* Demo Time-Travel Simulator */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-[#1F2430] dark:text-[#E5E6F0]">
-                      {language === 'hi' ? 'तारीख आगे बढ़ाएं (डेमो)' : 'Fast-Forward Demo Date'}
+                    <span className="text-sm font-medium text-[#14171A] dark:text-[#E5E7EB]">
+                      {language === 'hi' ? 'तारीख आगे बढ़ाएं (डेमो)' : 'Simulate Expiry Date'}
                     </span>
-                    <span className="font-mono text-xs text-[#5B6070] dark:text-[#A3A7BC] tabular-nums">
+                    <span className="font-mono text-xs text-[#E8C947] tabular-nums">
                       {dayOffset === 0 ? 'Today' : `+${dayOffset} days`}
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-[#FEF6E4] dark:bg-[#2A2319] p-1 border border-[#F7E0B5] dark:border-[#4A3C26]">
+                  <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-[#F3F4F6] dark:bg-[#141619] p-1 border border-[#E5E7EB] dark:border-[#26292F]">
                     {[0, 2, 4, 7].map((offset) => (
                       <button
                         key={offset}
@@ -455,8 +504,8 @@ export const Navbar: React.FC = () => {
                         onClick={() => setDayOffset(offset)}
                         className={`py-2 text-xs font-medium rounded-lg transition-colors tabular-nums cursor-pointer ${
                           dayOffset === offset
-                            ? 'bg-white dark:bg-[#181B27] text-[#8A4F08] dark:text-[#FCD48B] shadow-xs'
-                            : 'text-[#7C5B2C] dark:text-[#C5AE82] hover:text-[#1F2430] dark:hover:text-white'
+                            ? 'bg-white dark:bg-[#0097B2] text-[#14171A] dark:text-white shadow-xs'
+                            : 'text-[#6B7280] dark:text-[#8E95A2] hover:text-[#14171A] dark:hover:text-white'
                         }`}
                       >
                         {offset === 0 ? 'Today' : `+${offset}d`}
@@ -465,15 +514,15 @@ export const Navbar: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Quick Mobile Page Links */}
-                <div className="md:hidden pt-2 border-t border-[#E6E2EE] dark:border-[#292E42]">
+                {/* Quick Mobile Overview Link */}
+                <div className="md:hidden pt-2 border-t border-[#E5E7EB] dark:border-[#26292F]">
                   <button
                     type="button"
                     onClick={() => {
                       setActiveTab('overview');
                       setDrawerOpen(false);
                     }}
-                    className="w-full text-left py-2.5 text-sm font-medium text-[#3F4454] dark:text-[#D9DAE6] hover:text-[#2D7A5F] dark:hover:text-[#8CE0BD] cursor-pointer"
+                    className="w-full text-left py-2.5 text-sm font-medium text-[#374151] dark:text-[#D1D5DB] hover:text-[#0097B2] cursor-pointer"
                   >
                     {copy.navOverview}
                   </button>

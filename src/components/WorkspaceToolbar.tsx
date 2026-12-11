@@ -1,94 +1,96 @@
 import React from 'react';
-import { Calendar, Cloud, LogIn, Moon, Sun } from 'lucide-react';
+import { ChevronRight, Moon, Search, Sun } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
-import { t } from '../data/translations';
 import { formatShortDate } from '../data/shelfLife';
+import avatarImg from '../assets/images/avatar_shopkeeper_1797004909295.jpg';
 
-export const WorkspaceToolbar: React.FC = () => {
+interface WorkspaceToolbarProps {
+  breadcrumb: string;
+  title: string;
+  subtitle: string;
+  showSearch?: boolean;
+}
+
+export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
+  breadcrumb,
+  title,
+  subtitle,
+  showSearch = true,
+}) => {
   const {
     user,
     profile,
-    isDemoMode,
     language,
     setLanguage,
     theme,
     toggleTheme,
+    globalSearch,
+    setGlobalSearch,
     dayOffset,
-    setDayOffset,
     virtualTodayIso,
     loginWithGoogle,
   } = useShop();
 
-  const copy = t(language);
+  const ownerDisplay =
+    profile?.ownerName ||
+    user?.displayName ||
+    (language === 'hi' ? 'रवि शर्मा' : 'Ravi Sharma');
 
   return (
-    <div className="border-b border-[#E6E2EE] dark:border-[#252A3D] bg-[#F4F2FA]/85 dark:bg-[#151824]/90">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-        {/* Left: Shop context & virtual date */}
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm">
-          <span className="font-semibold text-[#1F2430] dark:text-[#F2F1F7]">
-            {profile?.shopName || (language === 'hi' ? 'शर्मा किराना (डेमो)' : 'Sharma Kirana (Demo)')}
-          </span>
-          <span className="text-[#A8A3BC]" aria-hidden="true">
-            ·
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#5B6070] dark:text-[#A3A7BC] tabular-nums">
-            <Calendar className="h-3.5 w-3.5" />
-            <span>{formatShortDate(virtualTodayIso)}</span>
-            {dayOffset > 0 && (
-              <span className="font-semibold text-[#8A4F08] dark:text-[#FCD48B]">
-                (+{dayOffset}d)
-              </span>
-            )}
-          </span>
-          {isDemoMode && (
-            <>
-              <span className="hidden sm:inline text-[#A8A3BC]" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={loginWithGoogle}
-                className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-[#246A52] dark:text-[#8CE0BD] hover:underline cursor-pointer"
-              >
-                <Cloud className="h-3.5 w-3.5" />
-                <span>{language === 'hi' ? 'क्लाउड सिंक के लिए साइन इन करें' : 'Sign in to sync'}</span>
-              </button>
-            </>
-          )}
-        </div>
-
-        {/* Right: Time-travel demo control + language + theme */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Fast-forward demo date"
-            className="inline-flex items-center gap-0.5 rounded-xl bg-[#FEF6E4] dark:bg-[#2A2319] border border-[#F7E0B5] dark:border-[#4A3C26] p-0.5"
-          >
-            {[0, 2, 4, 7].map((offset) => (
-              <button
-                key={offset}
-                type="button"
-                onClick={() => setDayOffset(offset)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors tabular-nums cursor-pointer whitespace-nowrap ${
-                  dayOffset === offset
-                    ? 'bg-white dark:bg-[#181B27] text-[#8A4F08] dark:text-[#FCD48B] shadow-xs'
-                    : 'text-[#7C5B2C] dark:text-[#C5AE82] hover:text-[#1F2430] dark:hover:text-white'
-                }`}
-              >
-                {offset === 0 ? (language === 'hi' ? 'आज' : 'Today') : `+${offset}d`}
-              </button>
-            ))}
+    <div className="mx-auto max-w-[1380px] px-4 pt-5 pb-4 sm:px-6 lg:px-8">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        {/* Left: Breadcrumb + Title + Quiet Subtitle (Matches Reference Top-Left) */}
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs text-[#6B7280] dark:text-[#7E8592]">
+            <span>Dukaan Dost</span>
+            <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+            <span className="text-[#374151] dark:text-[#B4BAC4]">{breadcrumb}</span>
+            <span aria-hidden="true" className="mx-1 opacity-40">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-[#6B7280] dark:text-[#8E95A2]">
+              {formatShortDate(virtualTodayIso)}
+              {dayOffset > 0 ? ` (+${dayOffset}d)` : ''}
+            </span>
           </div>
 
-          <div className="hidden sm:inline-flex items-center rounded-xl bg-white dark:bg-[#1E2233] border border-[#E6E2EE] dark:border-[#2E344B] p-0.5">
+          <h1 className="mt-1.5 font-display text-2xl sm:text-[1.75rem] font-bold tracking-tight text-[#14171A] dark:text-white leading-tight">
+            {title}
+          </h1>
+
+          <p className="mt-1 text-xs sm:text-sm text-[#6B7280] dark:text-[#7E8592]">
+            {subtitle}
+          </p>
+        </div>
+
+        {/* Right: Pill Dark Search + Quick Controls + User Profile (Matches Reference Top-Right) */}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {showSearch && (
+            <div className="relative flex-1 sm:flex-initial sm:w-72">
+              <input
+                type="search"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder={
+                  language === 'hi'
+                    ? 'सामान, कैटेगरी खोजें...'
+                    : 'Search for items, categories...'
+                }
+                className="w-full h-10 rounded-full border border-[#D8DCE2] dark:border-[#2A2E35] bg-white dark:bg-[#1E2125] pl-4 pr-10 text-sm text-[#14171A] dark:text-[#E5E7EB] placeholder:text-[#8E95A2] focus:outline-none focus:border-[#0097B2] transition-colors"
+              />
+              <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8E95A2]" />
+            </div>
+          )}
+
+          {/* Compact Language + Theme Controls */}
+          <div className="hidden sm:inline-flex items-center rounded-full border border-[#D8DCE2] dark:border-[#2A2E35] bg-white dark:bg-[#1E2125] p-0.5">
             <button
               type="button"
               onClick={() => setLanguage('en')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors cursor-pointer ${
                 language === 'en'
-                  ? 'bg-[#F2EFFB] dark:bg-[#2B2742] text-[#372B66] dark:text-[#DDD6FE]'
-                  : 'text-[#5B6070] dark:text-[#A3A7BC]'
+                  ? 'bg-[#0097B2] text-white'
+                  : 'text-[#6B7280] dark:text-[#8E95A2] hover:text-[#14171A] dark:hover:text-white'
               }`}
             >
               EN
@@ -96,10 +98,10 @@ export const WorkspaceToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => setLanguage('hi')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors cursor-pointer ${
                 language === 'hi'
-                  ? 'bg-[#F2EFFB] dark:bg-[#2B2742] text-[#372B66] dark:text-[#DDD6FE]'
-                  : 'text-[#5B6070] dark:text-[#A3A7BC]'
+                  ? 'bg-[#0097B2] text-white'
+                  : 'text-[#6B7280] dark:text-[#8E95A2] hover:text-[#14171A] dark:hover:text-white'
               }`}
             >
               हिन्दी
@@ -109,22 +111,31 @@ export const WorkspaceToolbar: React.FC = () => {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label="Toggle dark mode"
-            className="hidden sm:inline-flex items-center justify-center rounded-xl border border-[#E6E2EE] dark:border-[#2E344B] bg-white dark:bg-[#1E2233] px-2.5 py-1.5 text-xs font-medium text-[#3F4454] dark:text-[#E5E6F0] hover:bg-[#F2EFFB] dark:hover:bg-[#282D42] transition-colors cursor-pointer"
+            aria-label="Toggle theme"
+            className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D8DCE2] dark:border-[#2A2E35] bg-white dark:bg-[#1E2125] text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#14171A] dark:hover:text-white transition-colors cursor-pointer"
           >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
-          {!user && (
-            <button
-              type="button"
-              onClick={loginWithGoogle}
-              className="sm:hidden inline-flex items-center gap-1 rounded-xl bg-[#2D7A5F] px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>{copy.signIn}</span>
-            </button>
-          )}
+          {/* User Avatar & Name (Exact Reference Top-Right Profile Lockup) */}
+          <button
+            type="button"
+            onClick={() => !user && loginWithGoogle()}
+            title={user ? profile?.shopName || ownerDisplay : 'Sign in with Google to sync'}
+            className="inline-flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2.5 hover:bg-[#E5E7EB]/60 dark:hover:bg-[#1E2125] transition-colors cursor-pointer"
+          >
+            <img
+              src={user?.photoURL || avatarImg}
+              alt={ownerDisplay}
+              referrerPolicy="no-referrer"
+              className="h-9 w-9 rounded-full object-cover border border-[#D8DCE2] dark:border-[#2F333B]"
+            />
+            <div className="hidden sm:block text-left">
+              <p className="text-sm font-medium text-[#14171A] dark:text-[#F3F4F6] leading-tight whitespace-nowrap max-w-[140px] truncate">
+                {profile?.shopName || ownerDisplay}
+              </p>
+            </div>
+          </button>
         </div>
       </div>
     </div>

@@ -63,6 +63,8 @@ interface ShopContextValue {
   toggleTheme: () => void;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
+  globalSearch: string;
+  setGlobalSearch: (q: string) => void;
   dayOffset: number;
   setDayOffset: (days: number) => void;
   virtualTodayIso: string;
@@ -142,9 +144,10 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (typeof window !== 'undefined') {
       return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
     }
-    return 'light';
+    return 'dark';
   });
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('plan');
+  const [globalSearch, setGlobalSearch] = useState('');
   const [dayOffset, setDayOffset] = useState(0);
 
   // Local demo state (used seamlessly when not signed in)
@@ -181,7 +184,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const next = prev === 'dark' ? 'light' : 'dark';
       document.documentElement.classList.toggle('dark', next === 'dark');
       try {
-        localStorage.setItem('dukaan-dost-theme', next);
+        localStorage.setItem('dukaan-dost-theme-v2', next);
       } catch {
         // Ignore storage errors
       }
@@ -1128,6 +1131,8 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toggleTheme,
     activeTab,
     setActiveTab,
+    globalSearch,
+    setGlobalSearch,
     dayOffset,
     setDayOffset,
     virtualTodayIso,
