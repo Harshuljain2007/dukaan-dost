@@ -220,7 +220,7 @@ async function startServer() {
               },
             },
             {
-              text: `Today is ${safeToday}. Read this wholesale/supplier grocery delivery bill or invoice photo. Extract every purchased item with its clean retail name, common Hindi/local alias, numeric quantity, unit (pkts, loaves, pcs, bottles, boxes, kg), category (dairy, bakery, packaged, staples, beverages, medical), and unitPrice in INR (if printed in another currency like GBP/USD convert roughly or keep the numeric unit price; if missing estimate realistic Indian kirana MRP). Leave explicitExpiryIso as "" unless printed on the bill.`,
+              text: `Today is ${safeToday}. Read this Indian wholesale/supplier grocery delivery bill or invoice photo. Extract every purchased item with its clean retail name, common Hindi/local alias, numeric quantity, unit (pkts, loaves, pcs, cups, bottles, boxes, kg), category (dairy, bakery, packaged, staples, beverages, medical), and unitPrice in Indian Rupees (₹ / INR; if missing estimate realistic Indian kirana MRP in ₹). Leave explicitExpiryIso as "" unless printed on the bill.`,
             },
           ],
         },

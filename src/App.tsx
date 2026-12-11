@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -8,12 +8,17 @@ import { OverviewLanding } from './components/OverviewLanding';
 import { DailyPlanView } from './components/DailyPlanView';
 import { VoiceChatView } from './components/VoiceChatView';
 import { StockLedgerView } from './components/StockLedgerView';
+import { SplashScreen } from './components/SplashScreen';
 
 function MainShell() {
   const { activeTab, authError, clearAuthError, toastMessage, language } = useShop();
+  const [showSplash, setShowSplash] = useState(true);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F9F8FC] text-[#1F2430] dark:bg-[#11131C] dark:text-[#F2F1F7] transition-colors duration-200">
+      <AnimatePresence>
+        {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
+      </AnimatePresence>
       <Navbar />
 
       {authError && (

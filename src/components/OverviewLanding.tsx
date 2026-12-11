@@ -13,7 +13,7 @@ import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { SHELF_LIFE_TABLE } from '../data/shelfLife';
 import heroImg from '../assets/images/hero_kirana_counter_1797004904816.jpg';
-import billImg from '../assets/images/feature_bill_scan_1797004903443.jpg';
+import billImg from '../assets/images/feature_bill_scan_inr_1797007632791.jpg';
 import avatarImg from '../assets/images/avatar_shopkeeper_1797004909295.jpg';
 
 const easeOutExpo = [0.16, 1, 0.3, 1] as const;

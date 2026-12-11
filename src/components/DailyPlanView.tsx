@@ -523,8 +523,8 @@ export const DailyPlanView: React.FC = () => {
                               : 'text-[#8A4F08] dark:text-[#FCD48B]'
                         }`}
                       >
-                        {tx.type === 'sale' ? '+' : tx.type === 'purchase' ? '₹' : '-'}
-                        {tx.type === 'sale' ? `₹${tx.totalAmount}` : tx.totalAmount}
+                        {tx.type === 'sale' ? '+₹' : tx.type === 'purchase' ? '₹' : '-₹'}
+                        {tx.totalAmount.toLocaleString('en-IN')}
                       </span>
                     </li>
                   ))}

@@ -13,7 +13,7 @@ import {
 import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
-import sampleBillImg from '../assets/images/feature_bill_scan_1797004903443.jpg';
+import sampleBillImg from '../assets/images/feature_bill_scan_inr_1797007632791.jpg';
 
 interface SpeechRecognitionEventLike {
   resultIndex: number;
@@ -224,7 +224,7 @@ export const VoiceChatView: React.FC = () => {
       await processSupplierBillImage(
         base64,
         'image/jpeg',
-        'Sample wholesale delivery slip (Butter, Bread, Noodles, Eggs)'
+        'Shree Balaji Wholesale Mart bill (Amul Butter, Harvest Bread, Maggi, Amul Dahi — ₹5,580)'
       );
     } catch {
       setSpeechError('Could not load the sample wholesale bill.');
