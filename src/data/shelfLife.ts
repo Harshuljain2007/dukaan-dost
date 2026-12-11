@@ -20,7 +20,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Amul Masti Dahi',
     localName: 'दही / dahi',
-    aliases: ['dahi', 'curd', 'amul dahi', 'yogurt', 'masti dahi'],
+    aliases: ['dahi', 'curd', 'amul dahi', 'yogurt', 'masti dahi', 'दही'],
     category: 'dairy',
     shelfLifeDays: 6,
     defaultUnit: 'cups',
@@ -30,7 +30,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Amul Taaza Milk',
     localName: 'दूध / doodh',
-    aliases: ['milk', 'doodh', 'amul milk', 'taaza', 'mother dairy milk'],
+    aliases: ['milk', 'doodh', 'dudh', 'amul milk', 'taaza', 'mother dairy milk', 'दूध'],
     category: 'dairy',
     shelfLifeDays: 2,
     defaultUnit: 'pkts',
@@ -40,7 +40,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Fresh Malai Paneer',
     localName: 'पनीर / paneer',
-    aliases: ['paneer', 'malai paneer', 'cottage cheese'],
+    aliases: ['paneer', 'panner', 'panir', 'malai paneer', 'cottage cheese', 'पनीर'],
     category: 'dairy',
     shelfLifeDays: 5,
     defaultUnit: 'pkts',
@@ -50,7 +50,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Amul Salted Butter',
     localName: 'मक्खन / makkhan',
-    aliases: ['butter', 'amul butter', 'makkhan', 'dairy butter'],
+    aliases: ['butter', 'buter', 'amul butter', 'makkhan', 'makhan', 'dairy butter', 'मक्खन'],
     category: 'dairy',
     shelfLifeDays: 90,
     defaultUnit: 'pcs',
@@ -60,7 +60,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Amul Chaas Buttermilk',
     localName: 'छाछ / chaas',
-    aliases: ['chaas', 'buttermilk', 'lassi'],
+    aliases: ['chaas', 'chach', 'buttermilk', 'lassi', 'छाछ'],
     category: 'dairy',
     shelfLifeDays: 4,
     defaultUnit: 'pkts',
@@ -70,7 +70,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Harvest Gold Bread',
     localName: 'ब्रेड / bread',
-    aliases: ['bread', 'harvest bread', 'britannia bread', 'sandwich bread', 'wholemeal bread', 'double roti'],
+    aliases: ['bread', 'bred', 'harvest bread', 'britannia bread', 'sandwich bread', 'wholemeal bread', 'double roti', 'ब्रेड'],
     category: 'bakery',
     shelfLifeDays: 4,
     defaultUnit: 'loaves',
@@ -80,7 +80,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Ladi Pav Pack',
     localName: 'पाव / pav',
-    aliases: ['pav', 'ladi pav', 'bun', 'maska bun'],
+    aliases: ['pav', 'pao', 'ladi pav', 'bun', 'maska bun', 'पाव'],
     category: 'bakery',
     shelfLifeDays: 3,
     defaultUnit: 'pkts',
@@ -90,7 +90,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Britannia Cake Rusk',
     localName: 'रस्क / rusk',
-    aliases: ['rusk', 'toast', 'cake rusk', 'tiffin cake'],
+    aliases: ['rusk', 'toast', 'cake rusk', 'tiffin cake', 'रस्क'],
     category: 'bakery',
     shelfLifeDays: 45,
     defaultUnit: 'pkts',
@@ -100,7 +100,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Farm Fresh Eggs (6pc)',
     localName: 'अंडा / anda',
-    aliases: ['egg', 'eggs', 'anda', 'ande', 'free range eggs'],
+    aliases: ['egg', 'eggs', 'anda', 'ande', 'free range eggs', 'अंडा', 'अंडे'],
     category: 'dairy',
     shelfLifeDays: 14,
     defaultUnit: 'trays',
@@ -110,7 +110,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Maggi 2-Minute Noodles',
     localName: 'मैगी / maggi',
-    aliases: ['maggi', 'noodles', 'egg noodles', 'yippee'],
+    aliases: ['maggi', 'maggie', 'maggy', 'magi', 'noodles', 'noodle', 'egg noodles', 'yippee', 'मैगी'],
     category: 'packaged',
     shelfLifeDays: 240,
     defaultUnit: 'pkts',
@@ -120,7 +120,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Parle-G Gold Biscuit',
     localName: 'पारले-जी / biscuit',
-    aliases: ['parle', 'parle-g', 'parle g', 'biscuit', 'marie', 'good day'],
+    aliases: ['parle', 'parle-g', 'parle g', 'parleg', 'parle ji', 'biscuit', 'biskut', 'biscut', 'marie', 'good day', 'पारले', 'बिस्किट'],
     category: 'packaged',
     shelfLifeDays: 180,
     defaultUnit: 'pkts',
@@ -130,7 +130,7 @@ export const SHELF_LIFE_TABLE: ShelfLifeEntry[] = [
   {
     canonicalName: 'Lays Classic Chips',
     localName: 'चिप्स / chips',
-    aliases: ['lays', 'chips', 'kurkure', 'namkeen', 'haldiram'],
+    aliases: ['lays', 'lay', 'chips', 'kurkure', 'namkeen', 'haldiram', 'चिप्स'],
     category: 'packaged',
     shelfLifeDays: 120,
     defaultUnit: 'pkts',

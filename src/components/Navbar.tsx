@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ActiveTab, useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
+import { AnimatedTooltip } from './MotionPrimitives';
 
 export const Navbar: React.FC = () => {
   const {
@@ -48,12 +49,33 @@ export const Navbar: React.FC = () => {
   const railItems: {
     id: ActiveTab;
     label: string;
+    tooltip: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'overview', label: language === 'hi' ? 'होम' : 'Home', icon: Home },
-    { id: 'plan', label: language === 'hi' ? 'डैशबोर्ड' : 'Tracking', icon: LayoutGrid },
-    { id: 'chat', label: language === 'hi' ? 'वॉइस' : 'Voice', icon: Mic },
-    { id: 'stock', label: language === 'hi' ? 'स्टॉक' : 'Stock', icon: Package },
+    {
+      id: 'overview',
+      label: language === 'hi' ? 'होम' : 'Home',
+      tooltip: language === 'hi' ? 'Dukaan Dost परिचय' : 'Overview & Guide',
+      icon: Home,
+    },
+    {
+      id: 'plan',
+      label: language === 'hi' ? 'डैशबोर्ड' : 'Tracking',
+      tooltip: language === 'hi' ? 'स्टॉक व एक्सपायरी डैशबोर्ड' : 'Inventory & Expiry Dashboard',
+      icon: LayoutGrid,
+    },
+    {
+      id: 'chat',
+      label: language === 'hi' ? 'वॉइस' : 'Voice',
+      tooltip: language === 'hi' ? 'हिंदी वॉइस व बिल स्कैनर' : 'Hindi Voice & Bill OCR',
+      icon: Mic,
+    },
+    {
+      id: 'stock',
+      label: language === 'hi' ? 'स्टॉक' : 'Stock',
+      tooltip: language === 'hi' ? 'पूरा स्टॉक रजिस्टर' : 'Full Stock Ledger',
+      icon: Package,
+    },
   ];
 
   const handleOpenEditShop = () => {
@@ -70,109 +92,147 @@ export const Navbar: React.FC = () => {
 
   return (
     <>
-      {/* Desktop Left Vertical Obsidian Icon Rail (Matching Reference Sidebar) */}
+      {/* Desktop Left Vertical Obsidian Icon Rail (Interactive Animated Nav + Tooltips) */}
       <aside
         aria-label="Primary sidebar navigation"
         className="hidden md:flex fixed inset-y-0 left-0 z-30 w-[88px] flex-col items-center justify-between border-r border-[#E2E5EA] dark:border-[#24272C] bg-white dark:bg-[#191B1E] py-5 select-none"
       >
         <div className="flex flex-col items-center w-full gap-6">
-          {/* Crisp Monogram Brand Mark */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('plan')}
-            title="Dukaan Dost"
-            className="group relative flex h-11 w-11 items-center justify-center rounded-xl text-[#14171A] dark:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0097B2] cursor-pointer"
-          >
-            <span className="font-display text-xl font-bold tracking-tight">DD</span>
-            <span
-              aria-hidden="true"
-              className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#0097B2]"
-            />
-          </button>
+          {/* Crisp Animated Monogram Brand Mark */}
+          <AnimatedTooltip label="Dukaan Dost · Dashboard" side="right">
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.08, rotate: -3 }}
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+              onClick={() => setActiveTab('plan')}
+              className="group relative flex h-11 w-11 items-center justify-center rounded-xl text-[#14171A] dark:text-white hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0097B2] cursor-pointer"
+            >
+              <span className="font-display text-xl font-bold tracking-tight">DD</span>
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#0097B2]"
+              />
+            </motion.button>
+          </AnimatedTooltip>
 
-          {/* Vertical Icon + Label Nav Stack */}
+          {/* Vertical Icon + Label Nav Stack with Shared Spring Active Pill */}
           <nav className="flex flex-col items-center w-full gap-3 px-2">
             {railItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className="group relative flex w-full flex-col items-center gap-1.5 py-1 focus-visible:outline-none cursor-pointer"
-                >
-                  <div
-                    className={`relative flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-150 ${
-                      isActive
-                        ? 'bg-[#0097B2] text-white shadow-md shadow-[#0097B2]/25'
-                        : 'text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] hover:text-[#14171A] dark:hover:text-white'
-                    }`}
+                <AnimatedTooltip key={item.id} label={item.tooltip} side="right">
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => setActiveTab(item.id)}
+                    className="group relative flex w-16 flex-col items-center gap-1.5 py-1 focus-visible:outline-none cursor-pointer"
                   >
-                    <Icon className="h-5 w-5" />
-                    {item.id === 'plan' && urgentCount > 0 && !isActive && (
-                      <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EF4444] px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                        {urgentCount}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`text-[11px] font-medium whitespace-nowrap transition-colors ${
-                      isActive
-                        ? 'text-[#14171A] dark:text-white font-semibold'
-                        : 'text-[#6B7280] dark:text-[#8E95A2] group-hover:text-[#14171A] dark:group-hover:text-[#D1D5DB]'
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </button>
+                    <div
+                      className={`relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors duration-150 ${
+                        isActive
+                          ? 'text-white'
+                          : 'text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] hover:text-[#14171A] dark:hover:text-white'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.div
+                          layoutId="rail-active-tile"
+                          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                          className="absolute inset-0 rounded-xl bg-[#0097B2] shadow-lg shadow-[#0097B2]/35"
+                        />
+                      )}
+                      <motion.span
+                        className="relative z-10 inline-flex"
+                        whileHover={{ rotate: isActive ? 0 : -8, scale: 1.12 }}
+                        transition={{ type: 'spring', stiffness: 450, damping: 18 }}
+                      >
+                        <Icon className="h-5 w-5" />
+                      </motion.span>
+                      {item.id === 'plan' && urgentCount > 0 && !isActive && (
+                        <span className="absolute -top-1 -right-1 z-20 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EF4444] px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                          {urgentCount}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-[11px] font-medium whitespace-nowrap transition-colors ${
+                        isActive
+                          ? 'text-[#14171A] dark:text-white font-semibold'
+                          : 'text-[#6B7280] dark:text-[#8E95A2] group-hover:text-[#14171A] dark:group-hover:text-[#D1D5DB]'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </motion.button>
+                </AnimatedTooltip>
               );
             })}
 
             {/* Settings Drawer Trigger */}
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="group flex w-full flex-col items-center gap-1.5 py-1 focus-visible:outline-none cursor-pointer"
-            >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] hover:text-[#14171A] dark:hover:text-white transition-colors">
-                <Settings className="h-5 w-5" />
-              </div>
-              <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] group-hover:text-[#14171A] dark:group-hover:text-[#D1D5DB] whitespace-nowrap">
-                {language === 'hi' ? 'सेटिंग्स' : 'Settings'}
-              </span>
-            </button>
+            <AnimatedTooltip label={language === 'hi' ? 'दुकान सेटिंग्स और थीम' : 'Shop Settings & Theme'} side="right">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setDrawerOpen(true)}
+                className="group flex w-16 flex-col items-center gap-1.5 py-1 focus-visible:outline-none cursor-pointer"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#F3F4F6] dark:hover:bg-[#23262B] hover:text-[#14171A] dark:hover:text-white transition-colors">
+                  <motion.span
+                    className="inline-flex"
+                    whileHover={{ rotate: 65 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 18 }}
+                  >
+                    <Settings className="h-5 w-5" />
+                  </motion.span>
+                </div>
+                <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] group-hover:text-[#14171A] dark:group-hover:text-[#D1D5DB] whitespace-nowrap">
+                  {language === 'hi' ? 'सेटिंग्स' : 'Settings'}
+                </span>
+              </motion.button>
+            </AnimatedTooltip>
           </nav>
         </div>
 
-        {/* Bottom Auth Action (Matches Reference Logout Slot) */}
-        <div className="w-full px-2">
+        {/* Bottom Auth Action */}
+        <div className="w-full flex justify-center px-2">
           {user ? (
-            <button
-              type="button"
-              onClick={logout}
-              className="group flex w-full flex-col items-center gap-1.5 py-1 cursor-pointer"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#FEE2E2] dark:hover:bg-[#2D1B1E] hover:text-[#DC2626] dark:hover:text-[#F87171] transition-colors">
-                <LogOut className="h-5 w-5" />
-              </div>
-              <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] whitespace-nowrap">
-                {language === 'hi' ? 'लॉगआउट' : 'Logout'}
-              </span>
-            </button>
+            <AnimatedTooltip label="Sign Out" side="right">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={logout}
+                className="group flex w-16 flex-col items-center gap-1.5 py-1 cursor-pointer"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#FEE2E2] dark:hover:bg-[#2D1B1E] hover:text-[#DC2626] dark:hover:text-[#F87171] transition-colors">
+                  <LogOut className="h-5 w-5" />
+                </div>
+                <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] whitespace-nowrap">
+                  {language === 'hi' ? 'लॉगआउट' : 'Logout'}
+                </span>
+              </motion.button>
+            </AnimatedTooltip>
           ) : (
-            <button
-              type="button"
-              onClick={loginWithGoogle}
-              className="group flex w-full flex-col items-center gap-1.5 py-1 cursor-pointer"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#0097B2]/15 hover:text-[#0097B2] dark:hover:text-[#38BDF8] transition-colors">
-                <LogIn className="h-5 w-5" />
-              </div>
-              <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] whitespace-nowrap">
-                {language === 'hi' ? 'साइन इन' : 'Sign In'}
-              </span>
-            </button>
+            <AnimatedTooltip label="Sign In with Google" side="right">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={loginWithGoogle}
+                className="group flex w-16 flex-col items-center gap-1.5 py-1 cursor-pointer"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] dark:text-[#8E95A2] hover:bg-[#0097B2]/15 hover:text-[#0097B2] dark:hover:text-[#38BDF8] transition-colors">
+                  <LogIn className="h-5 w-5" />
+                </div>
+                <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#8E95A2] whitespace-nowrap">
+                  {language === 'hi' ? 'साइन इन' : 'Sign In'}
+                </span>
+              </motion.button>
+            </AnimatedTooltip>
           )}
         </div>
       </aside>

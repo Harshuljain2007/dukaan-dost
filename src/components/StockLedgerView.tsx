@@ -15,9 +15,12 @@ import {
   formatShortDate,
   getTodayIso,
   lookupShelfLife,
+  SHELF_LIFE_TABLE,
 } from '../data/shelfLife';
 import { ItemCategory } from '../types/shop';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
+import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
+import { ProductBadge } from './ProductBadge';
 
 const CATEGORY_OPTIONS: { id: 'all' | ItemCategory; labelEn: string; labelHi: string }[] = [
   { id: 'all', labelEn: 'All Categories', labelHi: 'सभी कैटेगरी' },
@@ -73,7 +76,17 @@ export const StockLedgerView: React.FC = () => {
           const matchesName = it.name.toLowerCase().includes(q);
           const matchesLocal = it.localName.toLowerCase().includes(q);
           const matchesCat = it.category.toLowerCase().includes(q);
-          if (!matchesName && !matchesLocal && !matchesCat) return false;
+          const matchesAlias =
+            !matchesName &&
+            !matchesLocal &&
+            !matchesCat &&
+            SHELF_LIFE_TABLE.some(
+              (entry) =>
+                (entry.canonicalName.toLowerCase() === it.name.toLowerCase() ||
+                  it.name.toLowerCase().includes(entry.canonicalName.toLowerCase().split(' ')[0])) &&
+                entry.aliases.some((al) => al.includes(q) || q.includes(al))
+            );
+          if (!matchesName && !matchesLocal && !matchesCat && !matchesAlias) return false;
         }
         const daysLeft = diffDaysIso(it.expiryDateIso, virtualTodayIso);
         const daysStock = it.quantity / Math.max(0.5, it.avgDailySales || 1);
@@ -183,14 +196,14 @@ export const StockLedgerView: React.FC = () => {
                 <span>{copy.loadSampleStock}</span>
               </button>
             )}
-            <button
+            <MagneticButton
               type="button"
               onClick={handleOpenAddModal}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0097B2] px-4 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
+              className="group inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0097B2] px-4 text-xs font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_16px_rgba(0,151,178,0.38)] transition-all cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4 transition-transform duration-200 group-hover:rotate-90" />
               <span>{copy.addManual}</span>
-            </button>
+            </MagneticButton>
           </div>
         </div>
 
@@ -276,13 +289,20 @@ export const StockLedgerView: React.FC = () => {
                         className="hover:bg-[#F8F9FA] dark:hover:bg-[#191C20] transition-colors"
                       >
                         <td className="py-3.5 pl-5 pr-4">
-                          <p className="font-medium text-[#14171A] dark:text-[#F3F4F6]">{item.name}</p>
-                          <p className="text-xs text-[#6B7280] dark:text-[#7E8592]">
-                            {item.localName ? `${item.localName} · ` : ''}
-                            <span className="font-mono tabular-nums">
-                              {item.quantity} {item.unit}
-                            </span>
-                          </p>
+                          <div className="flex items-center gap-3">
+                            <ProductBadge name={item.name} category={item.category} size="md" />
+                            <div className="min-w-0">
+                              <p className="font-medium text-[#14171A] dark:text-[#F3F4F6] truncate">
+                                {item.name}
+                              </p>
+                              <p className="text-xs text-[#6B7280] dark:text-[#7E8592]">
+                                {item.localName ? `${item.localName} · ` : ''}
+                                <span className="font-mono tabular-nums">
+                                  {item.quantity} {item.unit}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
                         </td>
                         <td className="py-3.5 px-4 text-xs sm:text-sm text-[#4B5563] dark:text-[#B4BAC4] capitalize">
                           {item.category}
@@ -313,41 +333,53 @@ export const StockLedgerView: React.FC = () => {
                         </td>
                         <td className="py-3.5 pl-4 pr-5">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              disabled={item.quantity <= 0}
-                              onClick={() => recordSale(item.id, 1, 'quick_action')}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#1C1F22] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] disabled:opacity-40 cursor-pointer whitespace-nowrap"
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                              <span>1</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                addOrRestockItem({
-                                  name: item.name,
-                                  localName: item.localName,
-                                  category: item.category,
-                                  quantity: 5,
-                                  unit: item.unit,
-                                  unitPrice: item.unitPrice,
-                                  source: 'quick_action',
-                                })
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#0097B2]/40 bg-[#0097B2]/15 px-2.5 py-1.5 text-xs font-semibold text-[#0097B2] dark:text-[#38BDF8] hover:bg-[#0097B2]/25 cursor-pointer whitespace-nowrap"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              <span>5</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteInventoryItem(item.id)}
-                              aria-label={`Delete ${item.name}`}
-                              className="inline-flex items-center justify-center rounded-lg p-1.5 text-[#7E8592] hover:text-[#EF4444] hover:bg-[#EF4444]/10 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            <AnimatedTooltip label="Record 1 unit sold" side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.06 }}
+                                whileTap={{ scale: 0.92 }}
+                                disabled={item.quantity <= 0}
+                                onClick={() => recordSale(item.id, 1, 'quick_action')}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#1C1F22] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] hover:text-[#0097B2] disabled:opacity-40 transition-all cursor-pointer whitespace-nowrap"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                                <span>1</span>
+                              </motion.button>
+                            </AnimatedTooltip>
+                            <AnimatedTooltip label="Restock +5 units" side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.06 }}
+                                whileTap={{ scale: 0.92 }}
+                                onClick={() =>
+                                  addOrRestockItem({
+                                    name: item.name,
+                                    localName: item.localName,
+                                    category: item.category,
+                                    quantity: 5,
+                                    unit: item.unit,
+                                    unitPrice: item.unitPrice,
+                                    source: 'quick_action',
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#0097B2]/40 bg-[#0097B2]/15 px-2.5 py-1.5 text-xs font-semibold text-[#0097B2] dark:text-[#38BDF8] hover:bg-[#0097B2]/25 hover:shadow-[0_0_12px_rgba(0,151,178,0.24)] transition-all cursor-pointer whitespace-nowrap"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                <span>5</span>
+                              </motion.button>
+                            </AnimatedTooltip>
+                            <AnimatedTooltip label={`Remove ${item.name}`} side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.1, rotate: -6 }}
+                                whileTap={{ scale: 0.9 }}
+                                onClick={() => deleteInventoryItem(item.id)}
+                                aria-label={`Delete ${item.name}`}
+                                className="inline-flex items-center justify-center rounded-lg p-1.5 text-[#7E8592] hover:text-[#EF4444] hover:bg-[#EF4444]/10 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </motion.button>
+                            </AnimatedTooltip>
                           </div>
                         </td>
                       </tr>
@@ -375,12 +407,15 @@ export const StockLedgerView: React.FC = () => {
                     className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-4"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#14171A] dark:text-white truncate">{item.name}</p>
-                        <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#8E95A2] capitalize">
-                          {item.category} · Exp{' '}
-                          <span className="font-mono tabular-nums">{formatShortDate(item.expiryDateIso)}</span>
-                        </p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <ProductBadge name={item.name} category={item.category} size="md" />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#14171A] dark:text-white truncate">{item.name}</p>
+                          <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#8E95A2] capitalize">
+                            {item.category} · Exp{' '}
+                            <span className="font-mono tabular-nums">{formatShortDate(item.expiryDateIso)}</span>
+                          </p>
+                        </div>
                       </div>
                       <div className="text-right shrink-0">
                         <p className="font-mono text-sm font-bold text-[#14171A] dark:text-white tabular-nums">
@@ -492,10 +527,17 @@ export const StockLedgerView: React.FC = () => {
                     className="w-full min-h-[42px] rounded-xl border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#121417] px-3.5 py-2 text-sm text-[#14171A] dark:text-white focus:outline-none focus:border-[#0097B2]"
                   />
                   {autoShelfPreview && (
-                    <p className="mt-1.5 text-xs font-medium text-[#2AD4A5]">
-                      Auto shelf-life: {autoShelfPreview.shelfLifeDays} days · Exp{' '}
-                      <span className="font-mono">{formatShortDate(autoShelfPreview.computedExpiry)}</span>
-                    </p>
+                    <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-[#2AD4A5]/30 bg-[#2AD4A5]/10 px-3 py-2">
+                      <ProductBadge
+                        name={formName}
+                        category={autoShelfPreview.category}
+                        size="sm"
+                      />
+                      <p className="text-xs font-medium text-[#16A34A] dark:text-[#2AD4A5]">
+                        Auto shelf-life: {autoShelfPreview.shelfLifeDays} days · Exp{' '}
+                        <span className="font-mono">{formatShortDate(autoShelfPreview.computedExpiry)}</span>
+                      </p>
+                    </div>
                   )}
                 </div>
 
@@ -583,13 +625,13 @@ export const StockLedgerView: React.FC = () => {
                   >
                     Cancel
                   </button>
-                  <button
+                  <MagneticButton
                     type="submit"
                     disabled={submitting}
-                    className="min-h-[40px] rounded-xl bg-[#0097B2] px-5 py-2 text-sm font-semibold text-white hover:bg-[#00829A] disabled:opacity-50 cursor-pointer"
+                    className="min-h-[40px] rounded-xl bg-[#0097B2] px-5 py-2 text-sm font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_16px_rgba(0,151,178,0.35)] disabled:opacity-50 transition-all cursor-pointer"
                   >
                     {submitting ? 'Saving…' : 'Save Item'}
-                  </button>
+                  </MagneticButton>
                 </div>
               </form>
             </motion.div>

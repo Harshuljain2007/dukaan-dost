@@ -12,6 +12,7 @@ import {
 import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
+import { AnimatedTooltip, MagneticButton, TiltCard } from './MotionPrimitives';
 import sampleBillImg from '../assets/images/feature_bill_scan_inr_1797007632791.jpg';
 
 interface SpeechRecognitionEventLike {
@@ -39,10 +40,10 @@ interface SpeechRecognitionLike {
 }
 
 const QUICK_PROMPTS = [
-  { label: '15 Amul dahi, 10 bread, 20 Maggi aaye', hint: 'Purchase + auto expiry' },
-  { label: '2 dahi aur 1 bread bika', hint: 'Sale deduct' },
-  { label: '10 Parle-G, 6 Amul butter aaye', hint: 'Restock' },
-  { label: '3 Maggi bika', hint: 'Fast sale' },
+  { label: '10 packet maggie add karo', hint: 'Clean name + qty 10' },
+  { label: '15 Amul dahi, 10 bread aaye', hint: 'Purchase + auto expiry' },
+  { label: '2 dahi aur 1 bread bika', hint: 'Instant sale log' },
+  { label: '10 Parle-G, 6 Amul butter aaye', hint: 'Restock batch' },
 ];
 
 export const VoiceChatView: React.FC = () => {
@@ -63,6 +64,7 @@ export const VoiceChatView: React.FC = () => {
   const [isScanningBill, setIsScanningBill] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const latestSpokenRef = useRef<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -75,6 +77,26 @@ export const VoiceChatView: React.FC = () => {
       recognitionRef.current?.stop();
     };
   }, []);
+
+  const handleSend = async (textOverride?: string, mode: 'voice' | 'text' = 'text') => {
+    const payload = (textOverride ?? inputText).trim();
+    if (!payload || isSubmitting) return;
+
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+    }
+
+    setInputText('');
+    latestSpokenRef.current = '';
+    setSpeechError(null);
+    setIsSubmitting(true);
+    try {
+      await processVoiceOrTextEntry(payload, mode);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const toggleVoiceRecording = () => {
     setSpeechError(null);
@@ -106,6 +128,7 @@ export const VoiceChatView: React.FC = () => {
       recognition.interimResults = true;
 
       let finalTranscript = '';
+      latestSpokenRef.current = '';
 
       recognition.onresult = (event) => {
         let interim = '';
@@ -117,7 +140,9 @@ export const VoiceChatView: React.FC = () => {
             interim += piece;
           }
         }
-        setInputText((finalTranscript + interim).trim());
+        const combined = (finalTranscript + interim).trim();
+        latestSpokenRef.current = combined;
+        setInputText(combined);
       };
 
       recognition.onerror = (ev) => {
@@ -133,6 +158,10 @@ export const VoiceChatView: React.FC = () => {
 
       recognition.onend = () => {
         setIsListening(false);
+        const spoken = latestSpokenRef.current.trim();
+        if (spoken) {
+          void handleSend(spoken, 'voice');
+        }
       };
 
       recognitionRef.current = recognition;
@@ -141,25 +170,6 @@ export const VoiceChatView: React.FC = () => {
     } catch {
       setIsListening(false);
       setSpeechError('Could not start microphone recognition.');
-    }
-  };
-
-  const handleSend = async (textOverride?: string, mode: 'voice' | 'text' = 'text') => {
-    const payload = (textOverride ?? inputText).trim();
-    if (!payload || isSubmitting) return;
-
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
-    }
-
-    setInputText('');
-    setSpeechError(null);
-    setIsSubmitting(true);
-    try {
-      await processVoiceOrTextEntry(payload, mode);
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
@@ -387,30 +397,39 @@ export const VoiceChatView: React.FC = () => {
                   className="hidden"
                 />
 
-                <button
-                  type="button"
-                  disabled={isScanningBill}
-                  onClick={() => fileInputRef.current?.click()}
-                  title={copy.scanBill}
-                  aria-label={copy.scanBill}
-                  className="inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] text-[#4B5563] dark:text-[#D1D5DB] hover:border-[#0097B2] transition-colors cursor-pointer shrink-0"
-                >
-                  <Camera className="h-5 w-5" />
-                </button>
+                <AnimatedTooltip label={copy.scanBill} side="top">
+                  <MagneticButton
+                    type="button"
+                    disabled={isScanningBill}
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label={copy.scanBill}
+                    className="group inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] text-[#4B5563] dark:text-[#D1D5DB] hover:border-[#0097B2] hover:text-[#0097B2] hover:shadow-[0_0_14px_rgba(0,151,178,0.22)] transition-all cursor-pointer shrink-0"
+                  >
+                    <Camera className="h-5 w-5 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6" />
+                  </MagneticButton>
+                </AnimatedTooltip>
 
-                <button
-                  type="button"
-                  onClick={toggleVoiceRecording}
-                  title={isListening ? 'Stop voice recording' : 'Start Hindi voice input'}
-                  aria-label={isListening ? 'Stop voice recording' : 'Start Hindi voice input'}
-                  className={`inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl transition-all cursor-pointer shrink-0 ${
-                    isListening
-                      ? 'bg-[#EF4444] text-white hover:bg-[#DC2626]'
-                      : 'bg-[#0097B2] text-white hover:bg-[#00829A]'
-                  }`}
+                <AnimatedTooltip
+                  label={isListening ? 'Stop voice recording' : 'Tap to speak Hindi / Hinglish'}
+                  side="top"
                 >
-                  {isListening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                </button>
+                  <MagneticButton
+                    type="button"
+                    onClick={toggleVoiceRecording}
+                    aria-label={isListening ? 'Stop voice recording' : 'Start Hindi voice input'}
+                    className={`group inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl transition-all cursor-pointer shrink-0 ${
+                      isListening
+                        ? 'bg-[#EF4444] text-white shadow-[0_0_18px_rgba(239,68,68,0.45)] hover:bg-[#DC2626]'
+                        : 'bg-[#0097B2] text-white hover:bg-[#00829A] hover:shadow-[0_0_18px_rgba(0,151,178,0.4)]'
+                    }`}
+                  >
+                    {isListening ? (
+                      <MicOff className="h-5 w-5 animate-pulse" />
+                    ) : (
+                      <Mic className="h-5 w-5 transition-transform duration-200 group-hover:scale-110" />
+                    )}
+                  </MagneticButton>
+                </AnimatedTooltip>
 
                 <input
                   type="text"
@@ -418,24 +437,30 @@ export const VoiceChatView: React.FC = () => {
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   placeholder={copy.voicePlaceholder}
-                  className="flex-1 min-h-[42px] rounded-xl border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] px-3.5 py-2 text-sm text-[#14171A] dark:text-white placeholder:text-[#7E8592] focus:outline-none focus:border-[#0097B2]"
+                  className="flex-1 min-h-[42px] rounded-xl border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] px-3.5 py-2 text-sm text-[#14171A] dark:text-white placeholder:text-[#7E8592] focus:outline-none focus:border-[#0097B2] focus:shadow-[0_0_0_3px_rgba(0,151,178,0.14)] transition-all"
                 />
 
-                <button
-                  type="submit"
-                  disabled={!inputText.trim() || isSubmitting}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#C8E051] px-4 py-2 text-sm font-semibold text-[#111315] hover:bg-[#b8d142] disabled:opacity-45 transition-colors cursor-pointer shrink-0"
-                >
-                  <Send className="h-4 w-4" />
-                  <span className="hidden sm:inline">{copy.send}</span>
-                </button>
+                <AnimatedTooltip label={copy.send} side="top">
+                  <MagneticButton
+                    type="submit"
+                    disabled={!inputText.trim() || isSubmitting}
+                    className="group inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#C8E051] px-4 py-2 text-sm font-semibold text-[#111315] hover:bg-[#b8d142] hover:shadow-[0_0_16px_rgba(200,224,81,0.35)] disabled:opacity-45 transition-all cursor-pointer shrink-0"
+                  >
+                    <Send className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    <span className="hidden sm:inline">{copy.send}</span>
+                  </MagneticButton>
+                </AnimatedTooltip>
               </form>
             </div>
           </section>
 
           {/* Right: Quick Commands & Bill Scanner (4 cols) */}
           <aside className="lg:col-span-4 space-y-5">
-            <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+            <TiltCard
+              maxTilt={3}
+              glowColor="rgba(0, 151, 178, 0.14)"
+              className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5"
+            >
               <h3 className="font-display text-sm font-semibold text-[#14171A] dark:text-white">
                 {language === 'hi' ? '1-टैप वॉइस उदाहरण' : 'One-Tap Hinglish Commands'}
               </h3>
@@ -447,23 +472,30 @@ export const VoiceChatView: React.FC = () => {
 
               <div className="mt-3.5 space-y-2">
                 {QUICK_PROMPTS.map((sample) => (
-                  <button
+                  <motion.button
                     key={sample.label}
                     type="button"
                     disabled={isSubmitting}
+                    whileHover={{ x: 3 }}
+                    whileTap={{ scale: 0.985 }}
+                    transition={{ type: 'spring', stiffness: 450, damping: 28 }}
                     onClick={() => handleSend(sample.label, 'voice')}
-                    className="w-full text-left rounded-xl border border-[#E2E5EA] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] px-3.5 py-2.5 hover:border-[#0097B2] transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full text-left rounded-xl border border-[#E2E5EA] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] px-3.5 py-2.5 hover:border-[#0097B2] hover:shadow-[0_0_12px_rgba(0,151,178,0.16)] transition-all cursor-pointer disabled:opacity-50"
                   >
                     <p className="text-sm font-medium text-[#14171A] dark:text-[#F3F4F6]">
                       “{sample.label}”
                     </p>
                     <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#8E95A2]">{sample.hint}</p>
-                  </button>
+                  </motion.button>
                 ))}
               </div>
-            </div>
+            </TiltCard>
 
-            <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+            <TiltCard
+              maxTilt={3}
+              glowColor="rgba(200, 224, 81, 0.12)"
+              className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5"
+            >
               <h3 className="font-display text-sm font-semibold text-[#14171A] dark:text-white">
                 {language === 'hi' ? 'सप्लायर बिल फोटो स्कैनर (₹)' : 'Supplier Bill Scanner (₹)'}
               </h3>
@@ -478,16 +510,16 @@ export const VoiceChatView: React.FC = () => {
                   src={sampleBillImg}
                   alt="Sample Shree Balaji Wholesale Mart Indian Rupee delivery bill"
                   referrerPolicy="no-referrer"
-                  className="aspect-[4/3] w-full object-cover"
+                  className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                 />
               </div>
 
               <div className="mt-3.5 flex flex-col gap-2">
-                <button
+                <MagneticButton
                   type="button"
                   disabled={isScanningBill}
                   onClick={handleTrySampleBill}
-                  className="w-full inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#0097B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00829A] disabled:opacity-50 transition-colors cursor-pointer"
+                  className="w-full inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#0097B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_16px_rgba(0,151,178,0.35)] disabled:opacity-50 transition-all cursor-pointer"
                 >
                   {isScanningBill ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -495,17 +527,17 @@ export const VoiceChatView: React.FC = () => {
                     <FileImage className="h-4 w-4" />
                   )}
                   <span>{copy.trySampleBill}</span>
-                </button>
+                </MagneticButton>
 
-                <button
+                <MagneticButton
                   type="button"
                   disabled={isScanningBill}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] px-4 py-2 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] transition-colors cursor-pointer"
+                  className="w-full inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-[#D8DCE2] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] px-4 py-2 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] transition-all cursor-pointer"
                 >
                   <Camera className="h-4 w-4" />
                   <span>{copy.scanBill}</span>
-                </button>
+                </MagneticButton>
               </div>
 
               <button
@@ -517,7 +549,7 @@ export const VoiceChatView: React.FC = () => {
                   ? 'स्टॉक ट्रैकिंग डैशबोर्ड देखें →'
                   : 'Back to Inventory Tracking Dashboard →'}
               </button>
-            </div>
+            </TiltCard>
           </aside>
         </div>
       </div>

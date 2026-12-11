@@ -158,10 +158,13 @@ async function startServer() {
         `Today's date is ${safeToday}.`,
         itemListContext ? `Current shop inventory: ${itemListContext}` : 'Current shop inventory is empty.',
         `Shopkeeper message (Hindi, Hinglish, or English): "${text.trim()}"`,
-        'Extract all purchase ("aaye", "liya", "add", "stock aaya", "received", "bought") or sale ("bika", "becha", "sold", "gaya", "bikri") items.',
+        'Rules:',
+        '1. Extract ONLY clean canonical product names (e.g. "10 packet maggie add karo" -> name: "Maggi 2-Minute Noodles", quantity: 10, unit: "pkts"). NEVER include command words like "add karo", "daal do", "packet", "stock me" inside the product name.',
+        '2. If the user only said a bare number (e.g. "10") with no product name, return entries: [] and politely ask which item.',
+        '3. "aaye/aaya/add karo/bought/restock" => action: "purchase". "bika/becha/sold/nikalo" => action: "sale".',
+        '4. All prices must be realistic Indian Rupee (INR ₹) MRPs. Keep replies crisp and friendly.',
         'If an item matches an existing shop inventory item, reuse its exact name so quantities update cleanly.',
         'If the user explicitly states an expiry date (e.g., "expiry 20 January" or "15 March"), convert it to YYYY-MM-DD relative to today. Otherwise set explicitExpiryIso to "".',
-        'Keep replies concise, practical, and friendly like a trusted neighborhood shop assistant.',
       ].join('\n');
 
       const response = await ai.models.generateContent({

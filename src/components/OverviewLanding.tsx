@@ -11,6 +11,8 @@ import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { SHELF_LIFE_TABLE } from '../data/shelfLife';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
+import { MagneticButton, TiltCard } from './MotionPrimitives';
+import { ProductBadge } from './ProductBadge';
 import heroImg from '../assets/images/hero_kirana_counter_1797004904816.jpg';
 import billImg from '../assets/images/feature_bill_scan_inr_1797007632791.jpg';
 import avatarImg from '../assets/images/avatar_shopkeeper_1797004909295.jpg';
@@ -71,23 +73,23 @@ export const OverviewLanding: React.FC = () => {
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <button
+              <MagneticButton
                 type="button"
                 onClick={() => setActiveTab('plan')}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0097B2] px-5 py-3 text-sm font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
+                className="group inline-flex items-center gap-2 rounded-xl bg-[#0097B2] px-5 py-3 text-sm font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_20px_rgba(0,151,178,0.4)] transition-all cursor-pointer whitespace-nowrap"
               >
                 <span>{copy.openShop}</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
+                <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+              </MagneticButton>
 
-              <button
+              <MagneticButton
                 type="button"
                 onClick={() => setActiveTab('chat')}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#121417] px-5 py-3 text-sm font-semibold text-[#14171A] dark:text-[#E5E7EB] hover:border-[#C8E051] transition-colors cursor-pointer whitespace-nowrap"
+                className="group inline-flex items-center gap-2 rounded-xl border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#121417] px-5 py-3 text-sm font-semibold text-[#14171A] dark:text-[#E5E7EB] hover:border-[#C8E051] hover:shadow-[0_0_16px_rgba(200,224,81,0.2)] transition-all cursor-pointer whitespace-nowrap"
               >
-                <Mic className="h-4 w-4 text-[#C8E051]" />
+                <Mic className="h-4 w-4 text-[#C8E051] transition-transform duration-200 group-hover:scale-110" />
                 <span>{copy.tryVoice}</span>
-              </button>
+              </MagneticButton>
             </div>
 
             {!user && (
@@ -143,153 +145,201 @@ export const OverviewLanding: React.FC = () => {
 
         {/* 4-Column Metric Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+          <TiltCard
+            maxTilt={4.5}
+            glowColor="rgba(239, 68, 68, 0.16)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#EF4444]/40 transition-colors"
+          >
             <p className="font-mono text-2xl font-bold text-[#EF4444] tabular-nums">2–6 days</p>
             <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
               Fresh shelf window for milk, curd, bread &amp; paneer
             </p>
-          </div>
-          <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+          </TiltCard>
+          <TiltCard
+            maxTilt={4.5}
+            glowColor="rgba(0, 151, 178, 0.18)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#0097B2]/45 transition-colors"
+          >
             <p className="font-mono text-2xl font-bold text-[#0097B2] tabular-nums">15 sec</p>
             <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
               To log a full delivery by Hindi voice or ₹ bill photo
             </p>
-          </div>
-          <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+          </TiltCard>
+          <TiltCard
+            maxTilt={4.5}
+            glowColor="rgba(200, 224, 81, 0.16)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#C8E051]/45 transition-colors"
+          >
             <p className="font-mono text-2xl font-bold text-[#C8E051] tabular-nums">24+ items</p>
             <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
               Pre-mapped Indian kirana items with auto expiry
             </p>
-          </div>
-          <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+          </TiltCard>
+          <TiltCard
+            maxTilt={4.5}
+            glowColor="rgba(42, 212, 165, 0.16)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#2AD4A5]/45 transition-colors"
+          >
             <p className="font-mono text-2xl font-bold text-[#2AD4A5] tabular-nums">0 typing</p>
             <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
               No barcode scanner or heavy GST billing setup
             </p>
-          </div>
+          </TiltCard>
         </section>
 
         {/* 3-Step Workflow Grid */}
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Card 01 */}
-          <div className="flex flex-col rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] overflow-hidden">
-            <div className="relative aspect-[4/3] w-full bg-[#121417] overflow-hidden">
-              {!billImgErr ? (
-                <img
-                  src={billImg}
-                  alt="Indian Rupee wholesale grocery bill"
-                  referrerPolicy="no-referrer"
-                  onError={() => setBillImgErr(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <Camera className="h-8 w-8 text-[#7E8592]" />
-                </div>
-              )}
-            </div>
-            <div className="p-5 flex flex-1 flex-col justify-between">
-              <div>
-                <h3 className="font-display text-base font-semibold text-[#14171A] dark:text-white">
-                  01. {language === 'hi' ? 'हिंदी में बोलें या बिल फोटो लें' : 'Speak in Hindi or snap the bill'}
-                </h3>
-                <p className="mt-2 text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
-                  Say “15 Amul dahi, 10 bread aaye” or photograph a ₹ wholesale invoice to log stock instantly.
-                </p>
+          <TiltCard
+            maxTilt={3.5}
+            glowColor="rgba(0, 151, 178, 0.14)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] hover:border-[#0097B2]/45 transition-colors"
+          >
+            <div className="flex flex-col h-full">
+              <div className="relative aspect-[4/3] w-full bg-[#121417] overflow-hidden">
+                {!billImgErr ? (
+                  <img
+                    src={billImg}
+                    alt="Indian Rupee wholesale grocery bill"
+                    referrerPolicy="no-referrer"
+                    onError={() => setBillImgErr(true)}
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">
+                    <Camera className="h-8 w-8 text-[#7E8592]" />
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('chat')}
-                className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
-              >
-                <span>Open Voice &amp; Bill Chat</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="p-5 flex flex-1 flex-col justify-between">
+                <div>
+                  <h3 className="font-display text-base font-semibold text-[#14171A] dark:text-white">
+                    01. {language === 'hi' ? 'हिंदी में बोलें या बिल फोटो लें' : 'Speak in Hindi or snap the bill'}
+                  </h3>
+                  <p className="mt-2 text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+                    Say “10 packet maggie add karo” or photograph a ₹ wholesale invoice to log stock instantly.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
+                >
+                  <span>Open Voice &amp; Bill Chat</span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              </div>
             </div>
-          </div>
+          </TiltCard>
 
           {/* Card 02 */}
-          <div className="flex flex-col justify-between rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
-            <div>
-              <h3 className="font-display text-base font-semibold text-[#14171A] dark:text-white">
-                02. {language === 'hi' ? 'ऑटो शेल्फ-लाइफ टेबल' : 'Auto shelf-life expiry table'}
-              </h3>
-              <p className="mt-2 text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF]">
-                Expiry dates are automatically assigned on arrival for perishable retail categories.
-              </p>
+          <TiltCard
+            maxTilt={3.5}
+            glowColor="rgba(200, 224, 81, 0.14)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#C8E051]/45 transition-colors"
+          >
+            <div className="flex flex-col justify-between h-full">
+              <div>
+                <h3 className="font-display text-base font-semibold text-[#14171A] dark:text-white">
+                  02. {language === 'hi' ? 'ऑटो शेल्फ-लाइफ टेबल' : 'Auto shelf-life expiry table'}
+                </h3>
+                <p className="mt-2 text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF]">
+                  Expiry dates are automatically assigned on arrival for perishable retail categories.
+                </p>
 
-              <div className="mt-4 divide-y divide-[#EEF0F3] dark:divide-[#24272D] border-t border-b border-[#EEF0F3] dark:border-[#24272D]">
-                {shelfLifeHighlights.map((item) => (
-                  <div key={item.canonicalName} className="flex items-center justify-between py-2 text-xs">
-                    <span className="font-medium text-[#14171A] dark:text-[#E5E7EB] truncate pr-2">
-                      {item.canonicalName}
-                    </span>
-                    <span className="font-mono font-semibold text-[#C8E051] tabular-nums shrink-0">
-                      {item.shelfLifeDays} days
-                    </span>
-                  </div>
-                ))}
+                <div className="mt-4 divide-y divide-[#EEF0F3] dark:divide-[#24272D] border-t border-b border-[#EEF0F3] dark:border-[#24272D]">
+                  {shelfLifeHighlights.map((item) => (
+                    <div key={item.canonicalName} className="flex items-center justify-between gap-2 py-2 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProductBadge
+                          name={item.canonicalName}
+                          category={item.category}
+                          size="sm"
+                        />
+                        <span className="font-medium text-[#14171A] dark:text-[#E5E7EB] truncate">
+                          {item.canonicalName}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-[#C8E051] tabular-nums shrink-0">
+                        {item.shelfLifeDays} days
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('stock')}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
-            >
-              <span>Inspect Stock Ledger</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('stock')}
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
+              >
+                <span>Inspect Stock Ledger</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </div>
+          </TiltCard>
 
           {/* Card 03 */}
-          <div className="flex flex-col justify-between rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
-            <div>
-              <h3 className="font-display text-base font-semibold text-[#14171A] dark:text-white">
-                03. {language === 'hi' ? 'सुबह की सीधी कार्य-सूची' : 'Prioritized morning actions'}
-              </h3>
-              <p className="mt-2 text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF]">
-                Clear discount and reorder cues so nothing expires on the back shelf.
-              </p>
+          <TiltCard
+            maxTilt={3.5}
+            glowColor="rgba(42, 212, 165, 0.14)"
+            className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#2AD4A5]/45 transition-colors"
+          >
+            <div className="flex flex-col justify-between h-full">
+              <div>
+                <h3 className="font-display text-base font-semibold text-[#14171A] dark:text-white">
+                  03. {language === 'hi' ? 'सुबह की सीधी कार्य-सूची' : 'Prioritized morning actions'}
+                </h3>
+                <p className="mt-2 text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF]">
+                  Clear discount and reorder cues so nothing expires on the back shelf.
+                </p>
 
-              <div className="mt-4 space-y-2.5">
-                {previewActions.map((act) => (
-                  <div
-                    key={act.id}
-                    className="rounded-xl border border-[#E2E5EA] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] p-3"
-                  >
-                    <p
-                      className={`text-[11px] font-semibold ${
-                        act.urgency === 'urgent'
-                          ? 'text-[#EF4444]'
-                          : act.urgency === 'reorder'
-                            ? 'text-[#E8C947]'
-                            : 'text-[#2AD4A5]'
-                      }`}
+                <div className="mt-4 space-y-2.5">
+                  {previewActions.map((act) => (
+                    <div
+                      key={act.id}
+                      className="flex items-center gap-2.5 rounded-xl border border-[#E2E5EA] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] p-3"
                     >
-                      {act.urgency === 'urgent'
-                        ? copy.urgentExpiry
-                        : act.urgency === 'reorder'
-                          ? copy.reorderSoon
-                          : copy.movingWell}
-                    </p>
-                    <p className="mt-0.5 text-xs font-medium text-[#14171A] dark:text-white">
-                      {language === 'hi' ? act.titleHi : act.titleEn}
-                    </p>
-                  </div>
-                ))}
+                      <ProductBadge
+                        name={act.item.name}
+                        category={act.item.category}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className={`text-[11px] font-semibold ${
+                            act.urgency === 'urgent'
+                              ? 'text-[#EF4444]'
+                              : act.urgency === 'reorder'
+                                ? 'text-[#E8C947]'
+                                : 'text-[#2AD4A5]'
+                          }`}
+                        >
+                          {act.urgency === 'urgent'
+                            ? copy.urgentExpiry
+                            : act.urgency === 'reorder'
+                              ? copy.reorderSoon
+                              : copy.movingWell}
+                        </p>
+                        <p className="mt-0.5 text-xs font-medium text-[#14171A] dark:text-white truncate">
+                          {language === 'hi' ? act.titleHi : act.titleEn}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('plan')}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
-            >
-              <span>Open Tracking Dashboard</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('plan')}
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0097B2] hover:underline cursor-pointer"
+              >
+                <span>Open Tracking Dashboard</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </div>
+          </TiltCard>
         </section>
 
         {/* Shopkeeper Testimonial */}

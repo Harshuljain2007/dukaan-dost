@@ -323,7 +323,11 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : 'Just now',
           };
         });
-        list.sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+        list.sort((a, b) => {
+          const msA = extractTimestampMs(a.createdAt) || Date.now();
+          const msB = extractTimestampMs(b.createdAt) || Date.now();
+          return msB - msA;
+        });
         setCloudTransactions(list);
       },
       (error) => handleFirestoreError(error, OperationType.LIST, txPath)
@@ -346,7 +350,11 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : 'Just now',
           };
         });
-        list.sort((a, b) => extractTimestampMs(a.createdAt) - extractTimestampMs(b.createdAt));
+        list.sort((a, b) => {
+          const msA = extractTimestampMs(a.createdAt) || Date.now();
+          const msB = extractTimestampMs(b.createdAt) || Date.now();
+          return msA - msB;
+        });
         setCloudMessages(list);
       },
       (error) => handleFirestoreError(error, OperationType.LIST, msgPath)
@@ -520,6 +528,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const starterItems = buildStarterDemoItems(uid, today);
+    const starterTx = buildStarterTransactions(uid);
     const batch = writeBatch(db);
     for (const item of starterItems) {
       const { id, ...fields } = item;
@@ -528,6 +537,20 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...fields,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+    }
+    for (const tx of starterTx) {
+      const ref = doc(db, 'users', uid, 'transactions', createSafeDocId('tx'));
+      batch.set(ref, {
+        ownerId: uid,
+        itemId: tx.itemId,
+        itemName: tx.itemName,
+        type: tx.type,
+        quantity: tx.quantity,
+        unitPrice: tx.unitPrice,
+        totalAmount: tx.totalAmount,
+        source: tx.source,
+        createdAt: serverTimestamp(),
       });
     }
     batch.update(doc(db, 'users', uid), {
@@ -789,45 +812,121 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const parseHinglishLocally = useCallback(
-    (rawText: string): ParsedEntryResponse => {
-      const lower = rawText.toLowerCase();
-      const isSale = /\b(bika|biki|bike|becha|bechi|sold|sale|gaya|gaye|bik)\b|बिका|बिकी|बेचा|बिक्री/.test(
-        lower
+    (rawText: string): { parsed: ParsedEntryResponse; highConfidence: boolean } => {
+      // Convert Devanagari numerals (०-९) to ASCII digits
+      const devanagariFixed = rawText.replace(/[०-९]/g, (ch) =>
+        String(ch.charCodeAt(0) - 0x0966)
       );
-      const clauses = rawText
+
+      // Convert common spoken Hindi / English number words to digits
+      const wordNums: Record<string, string> = {
+        ek: '1', one: '1', एक: '1',
+        do: '2', two: '2', दो: '2',
+        teen: '3', three: '3', तीन: '3',
+        char: '4', chaar: '4', four: '4', चार: '4',
+        panch: '5', paanch: '5', five: '5', पांच: '5', पाँच: '5',
+        chhe: '6', cheh: '6', six: '6', छह: '6',
+        saat: '7', seven: '7', सात: '7',
+        aath: '8', eight: '8', आठ: '8',
+        nau: '9', nine: '9', नौ: '9',
+        das: '10', ten: '10', दस: '10',
+        gyarah: '11', eleven: '11',
+        barah: '12', twelve: '12',
+        pandrah: '15', fifteen: '15', पंद्रह: '15',
+        bees: '20', twenty: '20', बीस: '20',
+        pachees: '25', pachis: '25', पच्चीस: '25',
+        tees: '30', thirty: '30', तीस: '30',
+        pachaas: '50', pachas: '50', fifty: '50', पचास: '50',
+      };
+
+      const normalizedText = devanagariFixed
+        .split(/\s+/)
+        .map((tok) => {
+          const low = tok.toLowerCase().replace(/[.,!?]/g, '');
+          // Don't convert "do" in "kar do" / "daal do" / "add kar do"
+          return low !== 'do' && wordNums[low] ? wordNums[low] : tok;
+        })
+        .join(' ');
+
+      const lower = normalizedText.toLowerCase();
+      const hasExplicitDate =
+        /\b(exp|expiry|expire|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\/\d{1,2})\b/i.test(
+          lower
+        );
+
+      const isSale =
+        /\b(bika|biki|bike|becha|bechi|bech|sold|sale|gaya|gaye|bik|nikal|nikalo|hatao|minus|deduct|remove)\b|बिका|बिकी|बेचा|बिक्री|निकालो|हटाओ/.test(
+          lower
+        );
+
+      const clauses = normalizedText
         .split(/,|;|\baur\b|\band\b|&|\+|और/i)
         .map((c) => c.trim())
         .filter(Boolean);
 
+      const FILLER_WORDS = new Set([
+        'add', 'karo', 'kar', 'kardo', 'do', 'dal', 'daal', 'dalo', 'daalo', 'jod', 'jodo', 'joddo',
+        'stock', 'me', 'mein', 'mai', 'may', 'ke', 'ka', 'ki', 'ko', 'se', 'par', 'pe', 'hai', 'hain',
+        'please', 'plz', 'bhai', 'ji', 'yaar', 'ek', 'aaya', 'aaye', 'aayi', 'aagaya', 'aagaye',
+        'bika', 'biki', 'bike', 'becha', 'bechi', 'bech', 'diya', 'diye', 'gaya', 'gaye', 'liya', 'liye',
+        'mila', 'mile', 'sold', 'sale', 'bought', 'restock', 'added', 'update', 'remove', 'deduct',
+        'minus', 'plus', 'nikal', 'nikalo', 'hatao', 'entry', 'item', 'items', 'saman', 'saaman',
+        'pack', 'packs', 'packet', 'packets', 'pkt', 'pkts', 'piece', 'pieces', 'pc', 'pcs', 'pis',
+        'cup', 'cups', 'loaf', 'loaves', 'bottle', 'bottles', 'box', 'boxes', 'strip', 'strips',
+        'tray', 'trays', 'bag', 'bags', 'kg', 'kilo', 'gm', 'gram', 'liter', 'litre', 'ltr',
+        'जोड़ो', 'डालो', 'करो', 'कर', 'दो', 'स्टॉक', 'में', 'पैकेट', 'पीस', 'कप', 'आया', 'आये', 'आए', 'बिका', 'बिकी', 'बेचा',
+      ]);
+
       const entries: ParsedEntryResponse['entries'] = [];
+      let allMatchedKnown = true;
 
       for (const clause of clauses) {
-        const cleaned = clause
-          .replace(/\b(aaya|aaye|aayi|bika|biki|bike|becha|bechi|sold|bought|restock|added|packets?|pkts?|cups?|loaves?|pcs?|pieces?|bottles?|trays?|boxes?|strips?|kg|liters?)\b/gi, ' ')
-          .replace(/आया|आये|आए|बिका|बिकी|बेचा|पैकेट|कप/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-
         const qtyMatch = clause.match(/\b(\d+)\b/);
         const quantity = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
-        const nameFragment = cleaned.replace(/\b\d+\b/g, '').trim();
+
+        const rawTokens = clause
+          .replace(/[.,!?()]/g, ' ')
+          .split(/\s+/)
+          .map((t) => t.trim())
+          .filter((t) => t.length > 0 && !/^\d+$/.test(t));
+
+        const cleanTokens = rawTokens.filter((tok) => !FILLER_WORDS.has(tok.toLowerCase()));
+        const nameFragment = cleanTokens.join(' ').trim();
         const searchKey = nameFragment.toLowerCase();
 
-        if (!searchKey) continue;
+        // CRITICAL: Ignore bare numbers like "10" or pure filler commands like "10 add karo"
+        if (!searchKey || searchKey.length < 2) {
+          allMatchedKnown = false;
+          continue;
+        }
 
-        const matchedTable = SHELF_LIFE_TABLE.find(
-          (row) =>
-            searchKey.includes(row.canonicalName.toLowerCase()) ||
-            row.canonicalName.toLowerCase().includes(searchKey) ||
-            row.aliases.some((alias) => searchKey.includes(alias) || alias.includes(searchKey))
-        );
+        const matchedTable = SHELF_LIFE_TABLE.find((row) => {
+          const canon = row.canonicalName.toLowerCase();
+          if (searchKey.includes(canon) || canon.includes(searchKey)) return true;
+          return row.aliases.some((alias) => {
+            const a = alias.toLowerCase();
+            return (
+              searchKey === a ||
+              searchKey.includes(a) ||
+              a.includes(searchKey) ||
+              cleanTokens.some((ct) => {
+                const lowCt = ct.toLowerCase();
+                return lowCt === a || (lowCt.length >= 4 && a.startsWith(lowCt.slice(0, 4)));
+              })
+            );
+          });
+        });
 
-        const matchedExisting = items.find(
-          (it) =>
-            it.name.toLowerCase().includes(searchKey) ||
-            searchKey.includes(it.name.toLowerCase()) ||
-            (it.localName && it.localName.toLowerCase().includes(searchKey))
-        );
+        const matchedExisting = items.find((it) => {
+          const itName = it.name.toLowerCase();
+          const itLocal = (it.localName || '').toLowerCase();
+          return (
+            itName === searchKey ||
+            itName.includes(searchKey) ||
+            searchKey.includes(itName) ||
+            (itLocal && (itLocal.includes(searchKey) || searchKey.includes(itLocal)))
+          );
+        });
 
         if (matchedTable) {
           entries.push({
@@ -852,15 +951,14 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
             explicitExpiryIso: '',
           });
         } else {
-          const titleCased = nameFragment
-            .split(' ')
-            .filter(Boolean)
-            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          allMatchedKnown = false;
+          const titleCased = cleanTokens
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
             .join(' ');
           entries.push({
             action: isSale ? 'sale' : 'purchase',
-            name: titleCased || 'Kirana Item',
-            localName: nameFragment,
+            name: titleCased,
+            localName: searchKey,
             quantity,
             unit: 'pkts',
             category: 'packaged',
@@ -872,23 +970,31 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (entries.length === 0) {
         return {
-          intent: 'unknown',
-          entries: [],
-          replyEn: 'Please include a quantity and item name, e.g. "10 Amul dahi aaye" or "2 bread bika".',
-          replyHi: 'कृपया मात्रा और सामान का नाम बोलें, जैसे "10 अमूल दही आये" या "2 ब्रेड बिका"।',
+          highConfidence: true,
+          parsed: {
+            intent: 'unknown',
+            entries: [],
+            replyEn:
+              'Please mention both quantity and item name — e.g. "10 Maggi add karo" or "2 Amul dahi bika".',
+            replyHi:
+              'कृपया मात्रा और सामान का नाम दोनों बोलें — जैसे "10 मैगी जोड़ो" या "2 अमूल दही बिका"।',
+          },
         };
       }
 
-      const itemListEn = entries.map((e) => `${e.quantity} ${e.name}`).join(', ');
+      const itemListEn = entries.map((e) => `${e.quantity} ${e.unit} ${e.name}`).join(', ');
       return {
-        intent: isSale ? 'sale' : 'purchase',
-        entries,
-        replyEn: isSale
-          ? `Logged sale for ${itemListEn} and updated your daily hisaab.`
-          : `Added ${itemListEn} with automatic shelf-life expiry dates.`,
-        replyHi: isSale
-          ? `${itemListEn} की बिक्री दर्ज हो गई और आज का हिसाब अपडेट हो गया।`
-          : `${itemListEn} स्टॉक में जुड़ गया और एक्सपायरी डेट अपने आप लग गई।`,
+        highConfidence: allMatchedKnown && !hasExplicitDate,
+        parsed: {
+          intent: isSale ? 'sale' : 'purchase',
+          entries,
+          replyEn: isSale
+            ? `Logged sale: ${itemListEn}. Today's sales log & stock updated.`
+            : `Added ${itemListEn} to stock with automatic shelf-life expiry.`,
+          replyHi: isSale
+            ? `बिक्री दर्ज हुई: ${itemListEn}। आज का हिसाब और स्टॉक अपडेट हो गया।`
+            : `${itemListEn} स्टॉक में जुड़ गया और एक्सपायरी डेट अपने आप लग गई।`,
+        },
       };
     },
     [items]
@@ -902,39 +1008,42 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await appendMessage('user', trimmed, inputMode, '');
 
       try {
-        let parsed: ParsedEntryResponse | null = null;
-        try {
-          const res = await fetch('/api/parse-entry', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              text: trimmed,
-              todayIso: virtualTodayIso,
-              existingItems: items.map((it) => ({
-                name: it.name,
-                localName: it.localName,
-                quantity: it.quantity,
-                unit: it.unit,
-              })),
-            }),
-          });
+        // Fast path: run local Hinglish parser immediately (<5ms)
+        const localResult = parseHinglishLocally(trimmed);
+        let parsed: ParsedEntryResponse = localResult.parsed;
 
-          const contentType = res.headers.get('content-type') || '';
-          if (contentType.includes('application/json')) {
-            const data = await res.json();
-            if (!res.ok) {
-              const errMsg = data?.error || 'Could not understand the note right now.';
-              await appendMessage('assistant', errMsg, 'action', 'Error');
-              return { ok: false, error: errMsg };
+        // Only call server Gemini API when input isn't cleanly resolved locally (with snappy 3.5s timeout)
+        if (!localResult.highConfidence) {
+          try {
+            const controller = new AbortController();
+            const timeoutId = window.setTimeout(() => controller.abort(), 3500);
+            const res = await fetch('/api/parse-entry', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                text: trimmed,
+                todayIso: virtualTodayIso,
+                existingItems: items.map((it) => ({
+                  name: it.name,
+                  localName: it.localName,
+                  quantity: it.quantity,
+                  unit: it.unit,
+                })),
+              }),
+            });
+            window.clearTimeout(timeoutId);
+
+            const contentType = res.headers.get('content-type') || '';
+            if (res.ok && contentType.includes('application/json')) {
+              const data = (await res.json()) as ParsedEntryResponse;
+              if (data && Array.isArray(data.entries)) {
+                parsed = data;
+              }
             }
-            parsed = data as ParsedEntryResponse;
+          } catch {
+            // Instant fallback to local parsed result
           }
-        } catch {
-          parsed = null;
-        }
-
-        if (!parsed) {
-          parsed = parseHinglishLocally(trimmed);
         }
 
         const summaryParts: string[] = [];
@@ -971,13 +1080,18 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        const replyText = language === 'hi' ? parsed.replyHi || parsed.replyEn : parsed.replyEn || parsed.replyHi;
+        const replyText =
+          language === 'hi' ? parsed.replyHi || parsed.replyEn : parsed.replyEn || parsed.replyHi;
         await appendMessage(
           'assistant',
           replyText || 'Stock updated successfully.',
           'action',
           summaryParts.join(' · ')
         );
+
+        if (summaryParts.length > 0) {
+          showToast(summaryParts[0]);
+        }
 
         return { ok: true };
       } catch (error: unknown) {
@@ -986,7 +1100,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { ok: false, error: errMsg };
       }
     },
-    [appendMessage, virtualTodayIso, items, parseHinglishLocally, recordSale, addOrRestockItem, language]
+    [appendMessage, virtualTodayIso, items, parseHinglishLocally, recordSale, addOrRestockItem, language, showToast]
   );
 
   const processSupplierBillImage = useCallback(

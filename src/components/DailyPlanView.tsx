@@ -15,9 +15,11 @@ import {
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
-import { diffDaysIso, formatShortDate } from '../data/shelfLife';
+import { diffDaysIso, formatShortDate, SHELF_LIFE_TABLE } from '../data/shelfLife';
 import { ItemCategory } from '../types/shop';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
+import { AnimatedTooltip, MagneticButton, TiltCard } from './MotionPrimitives';
+import { ProductBadge } from './ProductBadge';
 
 const DONUT_COLORS: Record<string, { color: string; labelEn: string; labelHi: string }> = {
   dairy: { color: '#2AD4A5', labelEn: 'Dairy', labelHi: 'डेयरी' },
@@ -48,6 +50,7 @@ export const DailyPlanView: React.FC = () => {
   const copy = t(language);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ItemCategory>('all');
   const [statusFocus, setStatusFocus] = useState<'all' | 'urgent' | 'reorder'>('all');
+  const [txFilter, setTxFilter] = useState<'all' | 'sale' | 'purchase'>('all');
   const [hoveredBar, setHoveredBar] = useState<string | null>(null);
   const [eveningDismissedId, setEveningDismissedId] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
@@ -58,7 +61,9 @@ export const DailyPlanView: React.FC = () => {
     const totalUnits = activeItems.reduce((sum, it) => sum + it.quantity, 0);
     const totalStockValue = activeItems.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
     const salesTx = transactions.filter((tx) => tx.type === 'sale');
+    const purchaseTx = transactions.filter((tx) => tx.type === 'purchase');
     const revenue = salesTx.reduce((sum, tx) => sum + tx.totalAmount, 0);
+    const stockInValue = purchaseTx.reduce((sum, tx) => sum + tx.totalAmount, 0);
     const urgentActions = dailyActions.filter((a) => a.urgency === 'urgent');
     const reorderActions = dailyActions.filter((a) => a.urgency === 'reorder');
     const atRisk = urgentActions.reduce((sum, a) => sum + a.atRiskValueInr, 0);
@@ -66,11 +71,17 @@ export const DailyPlanView: React.FC = () => {
       totalUnits,
       totalStockValue,
       revenue,
+      stockInValue,
       atRisk,
       urgentCount: urgentActions.length,
       reorderCount: reorderActions.length,
     };
   }, [activeItems, transactions, dailyActions]);
+
+  const filteredTransactions = useMemo(() => {
+    if (txFilter === 'all') return transactions;
+    return transactions.filter((tx) => tx.type === txFilter);
+  }, [transactions, txFilter]);
 
   // Chart 1: Top 5 Fast-Moving Items (Lime Vertical Bars)
   const topFiveBars = useMemo(() => {
@@ -135,18 +146,26 @@ export const DailyPlanView: React.FC = () => {
     });
   }, [activeItems, language]);
 
-  // Tracking Table Rows (Filtered by Global Search + Category + Status Focus)
+  // Tracking Table Rows (Filtered by Global Search + Hinglish Aliases + Category + Status Focus)
   const trackedItems = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
     return activeItems
       .filter((it) => {
         if (categoryFilter !== 'all' && it.category !== categoryFilter) return false;
         if (q) {
-          const hit =
+          const directHit =
             it.name.toLowerCase().includes(q) ||
             it.localName.toLowerCase().includes(q) ||
             it.category.toLowerCase().includes(q);
-          if (!hit) return false;
+          const aliasHit =
+            !directHit &&
+            SHELF_LIFE_TABLE.some(
+              (entry) =>
+                (entry.canonicalName.toLowerCase() === it.name.toLowerCase() ||
+                  it.name.toLowerCase().includes(entry.canonicalName.toLowerCase().split(' ')[0])) &&
+                entry.aliases.some((al) => al.includes(q) || q.includes(al))
+            );
+          if (!directHit && !aliasHit) return false;
         }
         const daysLeft = diffDaysIso(it.expiryDateIso, virtualTodayIso);
         const daysStock = it.quantity / Math.max(0.5, it.avgDailySales || 1);
@@ -229,23 +248,24 @@ export const DailyPlanView: React.FC = () => {
       />
 
       <div className="mx-auto max-w-[1380px] px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* ROW 1: Top 3 Matte Charcoal KPI Cards (Exact Reference Layout) */}
+        {/* ROW 1: Top 3 Matte Charcoal KPI Cards with 3D Tilt & Radial Hover Glow */}
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 lg:gap-5 max-w-4xl">
           {/* KPI 1: Total Items in Stock */}
-          <motion.button
-            type="button"
-            whileHover={{ y: -2 }}
+          <TiltCard
+            asButton
+            maxTilt={5}
+            glowColor="rgba(0, 151, 178, 0.22)"
             onClick={() => {
               setStatusFocus('all');
               setActiveTab('stock');
             }}
-            className="group text-left rounded-2xl border border-[#E2E5EA] dark:border-[#2B2F36] bg-white dark:bg-gradient-to-br dark:from-[#22252A] dark:to-[#181A1D] p-5 shadow-xs hover:border-[#0097B2]/60 transition-all cursor-pointer"
+            className="text-left rounded-2xl border border-[#E2E5EA] dark:border-[#2B2F36] bg-white dark:bg-gradient-to-br dark:from-[#22252A] dark:to-[#181A1D] p-5 shadow-xs hover:border-[#0097B2]/60 hover:shadow-[0_12px_28px_-12px_rgba(0,151,178,0.28)] transition-all cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0097B2]/15 text-[#0097B2]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0097B2]/15 text-[#0097B2] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6">
                 <Package className="h-4 w-4" />
               </div>
-              <ArrowRight className="h-4 w-4 text-[#8E95A2] group-hover:text-[#0097B2] group-hover:translate-x-0.5 transition-all" />
+              <ArrowRight className="h-4 w-4 text-[#8E95A2] group-hover:text-[#0097B2] group-hover:translate-x-1 transition-all" />
             </div>
             <div className="mt-4 flex items-baseline gap-2">
               <span className="font-mono text-3xl font-bold tracking-tight text-[#14171A] dark:text-white tabular-nums">
@@ -261,24 +281,25 @@ export const DailyPlanView: React.FC = () => {
                 ₹{metrics.totalStockValue.toLocaleString('en-IN')}
               </span>
             </p>
-          </motion.button>
+          </TiltCard>
 
           {/* KPI 2: Restocking Items */}
-          <motion.button
-            type="button"
-            whileHover={{ y: -2 }}
+          <TiltCard
+            asButton
+            maxTilt={5}
+            glowColor="rgba(232, 201, 71, 0.2)"
             onClick={() => setStatusFocus((prev) => (prev === 'reorder' ? 'all' : 'reorder'))}
-            className={`group text-left rounded-2xl border p-5 shadow-xs transition-all cursor-pointer ${
+            className={`text-left rounded-2xl border p-5 shadow-xs transition-all cursor-pointer ${
               statusFocus === 'reorder'
-                ? 'border-[#E8C947] bg-[#FFFBEB] dark:bg-[#242117]'
-                : 'border-[#E2E5EA] dark:border-[#2B2F36] bg-white dark:bg-gradient-to-br dark:from-[#22252A] dark:to-[#181A1D] hover:border-[#E8C947]/60'
+                ? 'border-[#E8C947] bg-[#FFFBEB] dark:bg-[#242117] shadow-[0_0_20px_rgba(232,201,71,0.18)]'
+                : 'border-[#E2E5EA] dark:border-[#2B2F36] bg-white dark:bg-gradient-to-br dark:from-[#22252A] dark:to-[#181A1D] hover:border-[#E8C947]/60 hover:shadow-[0_12px_28px_-12px_rgba(232,201,71,0.22)]'
             }`}
           >
             <div className="flex items-center justify-between">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E8C947]/15 text-[#E8C947]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E8C947]/15 text-[#E8C947] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6">
                 <AlertTriangle className="h-4 w-4" />
               </div>
-              <ArrowRight className="h-4 w-4 text-[#8E95A2] group-hover:text-[#E8C947] group-hover:translate-x-0.5 transition-all" />
+              <ArrowRight className="h-4 w-4 text-[#8E95A2] group-hover:text-[#E8C947] group-hover:translate-x-1 transition-all" />
             </div>
             <div className="mt-4 flex items-baseline gap-2">
               <span className="font-mono text-3xl font-bold tracking-tight text-[#14171A] dark:text-white tabular-nums">
@@ -291,24 +312,25 @@ export const DailyPlanView: React.FC = () => {
             <p className="mt-1.5 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
               {language === 'hi' ? 'तुरंत ऑर्डर अलर्ट' : 'Critical Reorder Alerts'}
             </p>
-          </motion.button>
+          </TiltCard>
 
           {/* KPI 3: Expiring Items */}
-          <motion.button
-            type="button"
-            whileHover={{ y: -2 }}
+          <TiltCard
+            asButton
+            maxTilt={5}
+            glowColor="rgba(56, 189, 248, 0.2)"
             onClick={() => setStatusFocus((prev) => (prev === 'urgent' ? 'all' : 'urgent'))}
-            className={`group text-left rounded-2xl border p-5 shadow-xs transition-all cursor-pointer ${
+            className={`text-left rounded-2xl border p-5 shadow-xs transition-all cursor-pointer ${
               statusFocus === 'urgent'
-                ? 'border-[#EF4444] bg-[#FEF2F2] dark:bg-[#261618]'
-                : 'border-[#E2E5EA] dark:border-[#2B2F36] bg-white dark:bg-gradient-to-br dark:from-[#22252A] dark:to-[#181A1D] hover:border-[#38BDF8]/60'
+                ? 'border-[#EF4444] bg-[#FEF2F2] dark:bg-[#261618] shadow-[0_0_20px_rgba(239,68,68,0.18)]'
+                : 'border-[#E2E5EA] dark:border-[#2B2F36] bg-white dark:bg-gradient-to-br dark:from-[#22252A] dark:to-[#181A1D] hover:border-[#38BDF8]/60 hover:shadow-[0_12px_28px_-12px_rgba(56,189,248,0.22)]'
             }`}
           >
             <div className="flex items-center justify-between">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#38BDF8]/15 text-[#38BDF8]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-12">
                 <Hourglass className="h-4 w-4" />
               </div>
-              <ArrowRight className="h-4 w-4 text-[#8E95A2] group-hover:text-[#38BDF8] group-hover:translate-x-0.5 transition-all" />
+              <ArrowRight className="h-4 w-4 text-[#8E95A2] group-hover:text-[#38BDF8] group-hover:translate-x-1 transition-all" />
             </div>
             <div className="mt-4 flex items-baseline gap-2">
               <span className="font-mono text-3xl font-bold tracking-tight text-[#14171A] dark:text-white tabular-nums">
@@ -324,13 +346,17 @@ export const DailyPlanView: React.FC = () => {
                 ₹{metrics.atRisk.toLocaleString('en-IN')}
               </span>
             </p>
-          </motion.button>
+          </TiltCard>
         </section>
 
         {/* ROW 2: 3 Interactive Data Visualization Cards (Exact Reference Palette) */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Chart 1: Top 5 Fast-Moving Items — Signature Chartreuse-Lime (#C8E051) Vertical Bars */}
-          <div className="lg:col-span-5 rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+          <TiltCard
+            maxTilt={2.8}
+            glowColor="rgba(200, 224, 81, 0.14)"
+            className="lg:col-span-5 rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#C8E051]/45 transition-colors"
+          >
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-display text-sm sm:text-base font-semibold text-[#14171A] dark:text-[#F3F4F6]">
                 {language === 'hi' ? 'टॉप 5 तेज़ बिकने वाले आइटम' : 'Top 5 Fast-Moving Items'}
@@ -408,10 +434,14 @@ export const DailyPlanView: React.FC = () => {
                 </svg>
               </div>
             )}
-          </div>
+          </TiltCard>
 
           {/* Chart 2: Monthly Inventory Levels — Signature Golden Yellow (#E8C947) Line Chart */}
-          <div className="lg:col-span-4 rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
+          <TiltCard
+            maxTilt={2.8}
+            glowColor="rgba(232, 201, 71, 0.14)"
+            className="lg:col-span-4 rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#E8C947]/45 transition-colors"
+          >
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-display text-sm sm:text-base font-semibold text-[#14171A] dark:text-[#F3F4F6]">
                 {language === 'hi' ? 'स्टॉक मूल्य ट्रेंड (₹)' : 'Monthly Inventory Levels (₹)'}
@@ -484,10 +514,15 @@ export const DailyPlanView: React.FC = () => {
                 })()}
               </svg>
             </div>
-          </div>
+          </TiltCard>
 
           {/* Chart 3: Category Mix — Exact 4-Color Ring Donut (Mint, Blue, Gold, Coral Pink) */}
-          <div className="lg:col-span-3 rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 flex flex-col justify-between">
+          <TiltCard
+            maxTilt={3.2}
+            glowColor="rgba(42, 212, 165, 0.15)"
+            className="lg:col-span-3 rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5 hover:border-[#2AD4A5]/45 transition-colors"
+          >
+            <div className="flex flex-col justify-between h-full">
             <div className="flex items-center justify-center pt-1">
               <svg viewBox="0 0 148 148" className="h-36 w-36 -rotate-90" role="img" aria-label="Inventory category distribution donut chart">
                 <circle
@@ -527,7 +562,8 @@ export const DailyPlanView: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
+            </div>
+          </TiltCard>
         </section>
 
         {/* ROW 3: Tracking Table with Green / Amber / Red Stock Progress Bars (Exact Reference Match) */}
@@ -578,14 +614,14 @@ export const DailyPlanView: React.FC = () => {
                 <option value={7}>{language === 'hi' ? '+7 दिन बाद' : 'Simulate +7 days'}</option>
               </select>
 
-              <button
+              <MagneticButton
                 type="button"
                 onClick={() => setActiveTab('chat')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0097B2] px-3.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
+                className="group inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0097B2] px-3.5 text-xs font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_16px_rgba(0,151,178,0.38)] transition-all cursor-pointer whitespace-nowrap"
               >
-                <Mic className="h-3.5 w-3.5" />
+                <Mic className="h-3.5 w-3.5 transition-transform duration-200 group-hover:scale-110" />
                 <span>{language === 'hi' ? 'वॉइस / बिल जोड़ें' : 'Voice / Bill Entry'}</span>
-              </button>
+              </MagneticButton>
             </div>
           </div>
 
@@ -662,24 +698,29 @@ export const DailyPlanView: React.FC = () => {
                     return (
                       <tr
                         key={item.id}
-                        className="hover:bg-[#F8F9FA] dark:hover:bg-[#191C20] transition-colors"
+                        className="group/row hover:bg-[#F8F9FA] dark:hover:bg-[#191C20] transition-colors"
                       >
-                        <td className="py-4 pl-5 pr-4">
-                          <p className="font-medium text-[#14171A] dark:text-[#F3F4F6]">
-                            {item.name}
-                          </p>
-                          <p className="text-xs text-[#6B7280] dark:text-[#7E8592] font-mono tabular-nums">
-                            {item.quantity} {item.unit} · ₹{item.unitPrice}
-                            {item.discountPercent > 0 ? ` (-${item.discountPercent}%)` : ''}
-                          </p>
+                        <td className="py-3.5 pl-5 pr-4">
+                          <div className="flex items-center gap-3">
+                            <ProductBadge name={item.name} category={item.category} size="md" />
+                            <div className="min-w-0">
+                              <p className="font-medium text-[#14171A] dark:text-[#F3F4F6] truncate">
+                                {item.name}
+                              </p>
+                              <p className="text-xs text-[#6B7280] dark:text-[#7E8592] font-mono tabular-nums">
+                                {item.quantity} {item.unit} · ₹{item.unitPrice}
+                                {item.discountPercent > 0 ? ` (-${item.discountPercent}%)` : ''}
+                              </p>
+                            </div>
+                          </div>
                         </td>
-                        <td className="py-4 px-4 text-xs sm:text-sm text-[#4B5563] dark:text-[#B4BAC4] capitalize">
+                        <td className="py-3.5 px-4 text-xs sm:text-sm text-[#4B5563] dark:text-[#B4BAC4] capitalize">
                           {item.category}
                         </td>
-                        <td className="py-4 px-4 font-mono text-xs sm:text-sm text-[#374151] dark:text-[#D1D5DB] tabular-nums whitespace-nowrap">
+                        <td className="py-3.5 px-4 font-mono text-xs sm:text-sm text-[#374151] dark:text-[#D1D5DB] tabular-nums whitespace-nowrap">
                           {formatShortDate(item.expiryDateIso)}
                         </td>
-                        <td className="py-4 px-4">
+                        <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
                             <div className="h-2.5 w-28 sm:w-36 overflow-hidden rounded-full bg-[#E5E7EB] dark:bg-[#2C3036]">
                               <div
@@ -689,40 +730,52 @@ export const DailyPlanView: React.FC = () => {
                             </div>
                           </div>
                         </td>
-                        <td className={`py-4 px-4 text-xs sm:text-sm font-medium whitespace-nowrap ${statusTextClass}`}>
+                        <td className={`py-3.5 px-4 text-xs sm:text-sm font-medium whitespace-nowrap ${statusTextClass}`}>
                           {statusLabel}
                         </td>
-                        <td className="py-4 pl-4 pr-5">
+                        <td className="py-3.5 pl-4 pr-5">
                           <div className="flex items-center justify-end gap-1.5">
                             {daysLeft <= 3 && item.quantity > 0 && item.discountPercent < 10 && (
-                              <button
-                                type="button"
-                                disabled={busyActionId === item.id}
-                                onClick={() => handleApplyDiscount(item.id, item.id, daysLeft <= 1 ? 20 : 10)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-2.5 py-1.5 text-xs font-semibold text-[#F87171] hover:bg-[#EF4444]/20 cursor-pointer whitespace-nowrap"
-                              >
-                                <Tag className="h-3 w-3" />
-                                <span>{daysLeft <= 1 ? '20% Off' : '10% Off'}</span>
-                              </button>
+                              <AnimatedTooltip label="Apply front-counter clearance discount" side="top">
+                                <motion.button
+                                  type="button"
+                                  whileHover={{ scale: 1.05 }}
+                                  whileTap={{ scale: 0.94 }}
+                                  disabled={busyActionId === item.id}
+                                  onClick={() => handleApplyDiscount(item.id, item.id, daysLeft <= 1 ? 20 : 10)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-2.5 py-1.5 text-xs font-semibold text-[#F87171] hover:bg-[#EF4444]/20 hover:shadow-[0_0_12px_rgba(239,68,68,0.22)] transition-all cursor-pointer whitespace-nowrap"
+                                >
+                                  <Tag className="h-3 w-3" />
+                                  <span>{daysLeft <= 1 ? '20% Off' : '10% Off'}</span>
+                                </motion.button>
+                              </AnimatedTooltip>
                             )}
-                            <button
-                              type="button"
-                              disabled={item.quantity <= 0 || busyActionId === item.id}
-                              onClick={() => handleQuickSale(item.id, item.id, 1, item.name)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#1C1F22] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] disabled:opacity-40 cursor-pointer whitespace-nowrap"
-                            >
-                              <Minus className="h-3 w-3" />
-                              <span>1</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyActionId === item.id}
-                              onClick={() => handleQuickRestock(item.id, item, 5)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#0097B2]/40 bg-[#0097B2]/15 px-2.5 py-1.5 text-xs font-semibold text-[#0097B2] dark:text-[#38BDF8] hover:bg-[#0097B2]/25 cursor-pointer whitespace-nowrap"
-                            >
-                              <Plus className="h-3 w-3" />
-                              <span>5</span>
-                            </button>
+                            <AnimatedTooltip label="Record 1 unit sold" side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.06 }}
+                                whileTap={{ scale: 0.92 }}
+                                disabled={item.quantity <= 0 || busyActionId === item.id}
+                                onClick={() => handleQuickSale(item.id, item.id, 1, item.name)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] bg-[#F8F9FA] dark:bg-[#1C1F22] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] hover:text-[#0097B2] disabled:opacity-40 transition-all cursor-pointer whitespace-nowrap"
+                              >
+                                <Minus className="h-3 w-3" />
+                                <span>1</span>
+                              </motion.button>
+                            </AnimatedTooltip>
+                            <AnimatedTooltip label="Restock +5 units" side="top">
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.06 }}
+                                whileTap={{ scale: 0.92 }}
+                                disabled={busyActionId === item.id}
+                                onClick={() => handleQuickRestock(item.id, item, 5)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#0097B2]/40 bg-[#0097B2]/15 px-2.5 py-1.5 text-xs font-semibold text-[#0097B2] dark:text-[#38BDF8] hover:bg-[#0097B2]/25 hover:shadow-[0_0_12px_rgba(0,151,178,0.24)] transition-all cursor-pointer whitespace-nowrap"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>5</span>
+                              </motion.button>
+                            </AnimatedTooltip>
                           </div>
                         </td>
                       </tr>
@@ -769,30 +822,37 @@ export const DailyPlanView: React.FC = () => {
                         exit={{ opacity: 0 }}
                         className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5"
                       >
-                        <div className="min-w-0">
-                          <p
-                            className={`text-xs font-semibold ${
-                              act.urgency === 'urgent' ? 'text-[#EF4444]' : 'text-[#E8C947]'
-                            }`}
-                          >
-                            {act.urgency === 'urgent' ? copy.urgentExpiry : copy.reorderSoon} · Exp{' '}
-                            <span className="font-mono">{formatShortDate(act.item.expiryDateIso)}</span>
-                          </p>
-                          <p className="mt-0.5 text-sm font-medium text-[#14171A] dark:text-white">
-                            {language === 'hi' ? act.titleHi : act.titleEn}
-                          </p>
-                          <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                            {language === 'hi' ? act.recommendationHi : act.recommendationEn}
-                          </p>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <ProductBadge
+                            name={act.item.name}
+                            category={act.item.category}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-semibold ${
+                                act.urgency === 'urgent' ? 'text-[#EF4444]' : 'text-[#E8C947]'
+                              }`}
+                            >
+                              {act.urgency === 'urgent' ? copy.urgentExpiry : copy.reorderSoon} · Exp{' '}
+                              <span className="font-mono">{formatShortDate(act.item.expiryDateIso)}</span>
+                            </p>
+                            <p className="mt-0.5 text-sm font-medium text-[#14171A] dark:text-white">
+                              {language === 'hi' ? act.titleHi : act.titleEn}
+                            </p>
+                            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                              {language === 'hi' ? act.recommendationHi : act.recommendationEn}
+                            </p>
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
                           {act.suggestedActionType === 'apply_discount' && act.suggestedDiscount && (
-                            <button
+                            <MagneticButton
                               type="button"
                               disabled={act.item.discountPercent >= act.suggestedDiscount}
                               onClick={() => handleApplyDiscount(act.id, act.item.id, act.suggestedDiscount!)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] hover:shadow-[0_0_14px_rgba(0,151,178,0.35)] disabled:opacity-45 transition-all cursor-pointer whitespace-nowrap"
                             >
                               <Tag className="h-3.5 w-3.5" />
                               <span>
@@ -800,27 +860,29 @@ export const DailyPlanView: React.FC = () => {
                                   ? `${act.item.discountPercent}% Active`
                                   : `Apply ${act.suggestedDiscount}%`}
                               </span>
-                            </button>
+                            </MagneticButton>
                           )}
                           {act.suggestedActionType === 'reorder' && act.suggestedReorderQty && (
-                            <button
+                            <MagneticButton
                               type="button"
                               onClick={() => handleQuickRestock(act.id, act.item, act.suggestedReorderQty!)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8E051] px-3 py-1.5 text-xs font-semibold text-[#111315] hover:bg-[#b8d142] cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8E051] px-3 py-1.5 text-xs font-semibold text-[#111315] hover:bg-[#b8d142] hover:shadow-[0_0_14px_rgba(200,224,81,0.35)] transition-all cursor-pointer whitespace-nowrap"
                             >
                               <PackagePlus className="h-3.5 w-3.5" />
                               <span>Restock +{act.suggestedReorderQty}</span>
-                            </button>
+                            </MagneticButton>
                           )}
                           {act.item.quantity > 0 && (
-                            <button
+                            <motion.button
                               type="button"
+                              whileHover={{ scale: 1.04 }}
+                              whileTap={{ scale: 0.94 }}
                               onClick={() => handleQuickSale(act.id, act.item.id, 1, act.item.name)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] hover:text-[#0097B2] transition-all cursor-pointer whitespace-nowrap"
                             >
                               <ShoppingBag className="h-3.5 w-3.5" />
                               <span>Sold 1</span>
-                            </button>
+                            </motion.button>
                           )}
                         </div>
                       </motion.div>
@@ -830,19 +892,34 @@ export const DailyPlanView: React.FC = () => {
             )}
           </div>
 
-          {/* Right: Evening Catch-Up + Today's Sales Ledger (₹) (4 cols) */}
+          {/* Right: Evening Catch-Up + Today's Sales & Stock Log (₹) (4 cols) */}
           <aside className="lg:col-span-4 space-y-5">
             {eveningCandidate && (
-              <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
-                <p className="text-xs font-semibold text-[#0097B2]">{copy.eveningCheckTitle}</p>
-                <p className="mt-1.5 text-sm font-semibold text-[#14171A] dark:text-white">
-                  {language === 'hi'
-                    ? `क्या आज सभी ${eveningCandidate.quantity} ${eveningCandidate.name} बिक गए?`
-                    : `Did all ${eveningCandidate.quantity} ${eveningCandidate.unit} of ${eveningCandidate.name} sell today?`}
-                </p>
+              <TiltCard
+                maxTilt={3}
+                glowColor="rgba(0, 151, 178, 0.14)"
+                className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5"
+              >
+                <div className="flex items-start gap-3">
+                  <ProductBadge
+                    name={eveningCandidate.name}
+                    category={eveningCandidate.category}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#0097B2]">{copy.eveningCheckTitle}</p>
+                    <p className="mt-1 text-sm font-semibold text-[#14171A] dark:text-white leading-snug">
+                      {language === 'hi'
+                        ? `क्या आज सभी ${eveningCandidate.quantity} ${eveningCandidate.name} बिक गए?`
+                        : `Did all ${eveningCandidate.quantity} ${eveningCandidate.unit} of ${eveningCandidate.name} sell today?`}
+                    </p>
+                  </div>
+                </div>
                 <div className="mt-3.5 grid grid-cols-3 gap-2">
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={async () => {
                       await recordSale(eveningCandidate.id, eveningCandidate.quantity, 'quick_action');
                       showToast(`Marked all ${eveningCandidate.quantity} ${eveningCandidate.name} sold.`);
@@ -850,9 +927,11 @@ export const DailyPlanView: React.FC = () => {
                     className="rounded-lg bg-[#0097B2] py-2 text-xs font-semibold text-white hover:bg-[#00829A] cursor-pointer"
                   >
                     {copy.allSold}
-                  </button>
-                  <button
+                  </motion.button>
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={async () => {
                       const half = Math.max(1, Math.floor(eveningCandidate.quantity / 2));
                       await recordSale(eveningCandidate.id, half, 'quick_action');
@@ -861,58 +940,145 @@ export const DailyPlanView: React.FC = () => {
                     className="rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] py-2 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:border-[#0097B2] cursor-pointer"
                   >
                     {copy.soldHalf}
-                  </button>
-                  <button
+                  </motion.button>
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => setEveningDismissedId(eveningCandidate.id)}
-                    className="rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] py-2 text-xs font-medium text-[#6B7280] dark:text-[#8E95A2] hover:text-white cursor-pointer"
+                    className="rounded-lg border border-[#D8DCE2] dark:border-[#2C3036] py-2 text-xs font-medium text-[#6B7280] dark:text-[#8E95A2] hover:text-[#14171A] dark:hover:text-white cursor-pointer"
                   >
                     {copy.noneSold}
-                  </button>
+                  </motion.button>
                 </div>
-              </div>
+              </TiltCard>
             )}
 
             <div className="rounded-2xl border border-[#E2E5EA] dark:border-[#26292F] bg-white dark:bg-[#191B1E] p-5">
-              <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB] dark:border-[#26292F]">
-                <h3 className="font-display text-sm font-semibold text-[#14171A] dark:text-white">
-                  {language === 'hi' ? 'आज का हिसाब (₹)' : "Today's Sales & Stock Log"}
-                </h3>
-                <span className="font-mono text-xs text-[#2AD4A5] tabular-nums">
-                  ₹{metrics.revenue.toLocaleString('en-IN')}
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB] dark:border-[#26292F]">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-[#14171A] dark:text-white">
+                    {language === 'hi' ? 'आज की बिक्री व स्टॉक लॉग (₹)' : "Today's Sales & Stock Log"}
+                  </h3>
+                  <p className="mt-0.5 text-[11px] font-mono text-[#6B7280] dark:text-[#8E95A2] tabular-nums">
+                    Sales <span className="text-[#2AD4A5] font-semibold">+₹{metrics.revenue.toLocaleString('en-IN')}</span>
+                    {' · '}
+                    Stock In <span className="text-[#0097B2] font-semibold">₹{metrics.stockInValue.toLocaleString('en-IN')}</span>
+                  </p>
+                </div>
+                <span className="font-mono text-xs text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
+                  {transactions.length} {language === 'hi' ? 'एंट्री' : 'logs'}
                 </span>
               </div>
 
-              {transactions.length === 0 ? (
-                <p className="py-5 text-center text-xs text-[#8E95A2]">
-                  No activity logged yet today.
-                </p>
+              {/* Filter tabs for All / Sales / Stock In */}
+              <div className="mt-3 inline-flex w-full rounded-lg border border-[#E2E5EA] dark:border-[#2B2F36] bg-[#F8F9FA] dark:bg-[#121417] p-0.5">
+                {(
+                  [
+                    { id: 'all', en: 'All', hi: 'सभी' },
+                    { id: 'sale', en: 'Sales', hi: 'बिक्री' },
+                    { id: 'purchase', en: 'Stock In', hi: 'स्टॉक आया' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTxFilter(tab.id)}
+                    className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                      txFilter === tab.id
+                        ? 'bg-[#0097B2] text-white shadow-xs'
+                        : 'text-[#6B7280] dark:text-[#8E95A2] hover:text-[#14171A] dark:hover:text-white'
+                    }`}
+                  >
+                    {language === 'hi' ? tab.hi : tab.en}
+                  </button>
+                ))}
+              </div>
+
+              {filteredTransactions.length === 0 ? (
+                <div className="py-6 text-center space-y-2.5">
+                  <p className="text-xs text-[#6B7280] dark:text-[#8E95A2]">
+                    {transactions.length === 0
+                      ? language === 'hi'
+                        ? 'अभी तक कोई बिक्री या स्टॉक लॉग नहीं है।'
+                        : 'No sales or stock entries recorded yet today.'
+                      : language === 'hi'
+                        ? 'इस फ़िल्टर में कोई एंट्री नहीं मिली।'
+                        : 'No entries in this filter yet.'}
+                  </p>
+                  {transactions.length === 0 && activeItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleQuickSale(
+                          'tx-quick-first',
+                          activeItems[0].id,
+                          1,
+                          activeItems[0].name
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0097B2]/15 border border-[#0097B2]/40 px-3 py-1.5 text-xs font-semibold text-[#0097B2] hover:bg-[#0097B2]/25 transition-colors cursor-pointer"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      <span>Log 1 {activeItems[0].name} Sale</span>
+                    </button>
+                  )}
+                </div>
               ) : (
-                <ul className="mt-2 divide-y divide-[#EEF0F3] dark:divide-[#24272D]">
-                  {transactions.slice(0, 5).map((tx) => (
-                    <li key={tx.id} className="flex items-center justify-between gap-2 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-[#14171A] dark:text-[#F3F4F6] truncate">
-                          {tx.itemName}
-                        </p>
-                        <p className="text-[11px] text-[#6B7280] dark:text-[#8E95A2] font-mono tabular-nums">
-                          {tx.type} · {tx.quantity} qty {tx.localTime ? `· ${tx.localTime}` : ''}
-                        </p>
-                      </div>
-                      <span
-                        className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-                          tx.type === 'sale'
-                            ? 'text-[#2AD4A5]'
-                            : tx.type === 'purchase'
-                              ? 'text-[#D1D5DB]'
-                              : 'text-[#E8C947]'
-                        }`}
+                <ul className="mt-2.5 divide-y divide-[#EEF0F3] dark:divide-[#24272D] max-h-[340px] overflow-y-auto pr-0.5">
+                  {filteredTransactions.slice(0, 10).map((tx) => {
+                    const matchedItem = activeItems.find((it) => it.id === tx.itemId);
+                    const sourceTag =
+                      tx.source === 'voice'
+                        ? 'Voice'
+                        : tx.source === 'bill_ocr'
+                          ? 'Bill OCR'
+                          : tx.source === 'manual'
+                            ? 'Manual'
+                            : 'Quick';
+                    return (
+                      <motion.li
+                        key={tx.id}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="flex items-center justify-between gap-2.5 py-2.5"
                       >
-                        {tx.type === 'sale' ? '+₹' : tx.type === 'purchase' ? '₹' : '-₹'}
-                        {tx.totalAmount.toLocaleString('en-IN')}
-                      </span>
-                    </li>
-                  ))}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProductBadge
+                            name={tx.itemName}
+                            category={matchedItem?.category}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-[#14171A] dark:text-[#F3F4F6] truncate">
+                              {tx.itemName}
+                            </p>
+                            <p className="text-[11px] text-[#6B7280] dark:text-[#8E95A2] font-mono tabular-nums truncate">
+                              {tx.type === 'sale'
+                                ? 'Sold'
+                                : tx.type === 'purchase'
+                                  ? 'Stock In'
+                                  : 'Waste'}{' '}
+                              · {tx.quantity} qty · {sourceTag}
+                              {tx.localTime ? ` · ${tx.localTime}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                            tx.type === 'sale'
+                              ? 'text-[#16A34A] dark:text-[#2AD4A5]'
+                              : tx.type === 'purchase'
+                                ? 'text-[#0097B2] dark:text-[#38BDF8]'
+                                : 'text-[#E8C947]'
+                          }`}
+                        >
+                          {tx.type === 'sale' ? '+₹' : tx.type === 'purchase' ? '₹' : '-₹'}
+                          {tx.totalAmount.toLocaleString('en-IN')}
+                        </span>
+                      </motion.li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
