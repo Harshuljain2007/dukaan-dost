@@ -65,8 +65,14 @@ export const DailyPlanView: React.FC = () => {
   const [eveningDismissedId, setEveningDismissedId] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [logFilter, setLogFilter] = useState<'all' | 'sale' | 'purchase'>('all');
 
   const activeItems = useMemo(() => items.filter((it) => it.status === 'active'), [items]);
+
+  const filteredTransactions = useMemo(() => {
+    if (logFilter === 'all') return transactions;
+    return transactions.filter((tx) => tx.type === logFilter);
+  }, [transactions, logFilter]);
 
   const metrics = useMemo(() => {
     const totalUnits = activeItems.reduce((sum, it) => sum + it.quantity, 0);
@@ -1150,25 +1156,115 @@ export const DailyPlanView: React.FC = () => {
                   {language === 'hi' ? 'आज की बिक्री और स्टॉक लॉग (₹)' : "Today's Sales & Stock Log"}
                 </h3>
               </div>
-              <span className="font-mono text-xs text-[#64748B] dark:text-[#8E96A4] tabular-nums">
-                Sales <strong className="text-[#2ED47A]">+₹{metrics.revenue.toLocaleString('en-IN')}</strong>
-                {' · '}
-                In <strong className="text-[#0097B2] dark:text-[#1DD3B0]">₹{metrics.stockInValue.toLocaleString('en-IN')}</strong>
-              </span>
+
+              <div className="flex items-center gap-1 rounded-lg bg-[#F1F5F9] dark:bg-[#111417] p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'all', labelEn: 'All', labelHi: 'सभी' },
+                    { id: 'sale', labelEn: 'Sales', labelHi: 'बिक्री' },
+                    { id: 'purchase', labelEn: 'Stock In', labelHi: 'स्टॉक' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLogFilter(tab.id)}
+                    className={`rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer ${
+                      logFilter === tab.id
+                        ? 'bg-white dark:bg-[#1E242C] text-[#111418] dark:text-white shadow-xs'
+                        : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
+                    }`}
+                  >
+                    {language === 'hi' ? tab.labelHi : tab.labelEn}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {transactions.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
-                <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
-                  {language === 'hi'
-                    ? 'अभी तक कोई बिक्री या स्टॉक लॉग नहीं हुआ।'
-                    : 'No sales or restocks recorded yet today.'}
+            {/* Live Sales vs Stock-In Mini Strip */}
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
+                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'आज की बिक्री' : "Today's Sales"}
+                </p>
+                <p className="font-mono text-sm font-bold text-[#16A34A] dark:text-[#2ED47A] tabular-nums">
+                  +₹{metrics.revenue.toLocaleString('en-IN')}
                 </p>
               </div>
+              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
+                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'स्टॉक खरीदा' : 'Stock Added'}
+                </p>
+                <p className="font-mono text-sm font-bold text-[#0097B2] dark:text-[#1DD3B0] tabular-nums">
+                  ₹{metrics.stockInValue.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
+                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'कुल एंट्री' : 'Entries'}
+                </p>
+                <p className="font-mono text-sm font-bold text-[#111418] dark:text-white tabular-nums">
+                  {metrics.salesCount} {language === 'hi' ? 'बिक्री' : 'sales'} · {metrics.purchaseCount} {language === 'hi' ? 'इन' : 'in'}
+                </p>
+              </div>
+            </div>
+
+            {filteredTransactions.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-6 text-center space-y-3">
+                <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
+                  {transactions.length === 0
+                    ? language === 'hi'
+                      ? 'अभी तक आज कोई बिक्री या स्टॉक एंट्री दर्ज नहीं हुई है — नीचे 1-क्लिक से तुरंत दर्ज करें:'
+                      : 'No sales or restocks recorded yet today — log a quick counter sale below:'
+                    : language === 'hi'
+                      ? 'इस फ़िल्टर में अभी कोई एंट्री नहीं है।'
+                      : 'No entries match this filter yet.'}
+                </p>
+
+                {activeItems.filter((it) => it.quantity > 0).length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {activeItems
+                      .filter((it) => it.quantity > 0)
+                      .slice(0, 3)
+                      .map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={busyActionId === `qsale_${item.id}`}
+                          onClick={() => handleQuickSale(`qsale_${item.id}`, item.id, 1, item.name)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1DD3B0]/45 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors cursor-pointer"
+                        >
+                          <ShoppingBag className="h-3 w-3" />
+                          <span>
+                            {language === 'hi' ? `1 बिका · ${item.name.split(' ')[0]}` : `Sold 1 ${item.name.split(' ')[0]}`} (₹{item.unitPrice})
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('billing')}
+                    className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer"
+                  >
+                    {language === 'hi' ? 'POS बिल बनाएं' : 'Open POS Billing'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('chat')}
+                    className="rounded-lg border border-[#CBD5E1] dark:border-[#2B3138] px-3 py-1.5 text-xs font-semibold text-[#334155] dark:text-[#D5DBE3] hover:border-[#0097B2] transition-colors cursor-pointer"
+                  >
+                    {language === 'hi' ? 'वॉइस से बोलें' : 'Log via Voice'}
+                  </button>
+                </div>
+              </div>
             ) : (
-              <ul className="mt-3 flex-1 divide-y divide-[#E2E8F0] dark:divide-[#20242B] max-h-[340px] overflow-y-auto pr-1">
-                {transactions.slice(0, 14).map((tx) => {
+              <ul className="mt-3 flex-1 divide-y divide-[#E2E8F0] dark:divide-[#20242B] max-h-[300px] overflow-y-auto pr-1">
+                {filteredTransactions.slice(0, 20).map((tx) => {
                   const isSale = tx.type === 'sale';
+                  const isDiscount = tx.type === 'discount';
                   const matchedItem = items.find((i) => i.id === tx.itemId);
                   return (
                     <li
@@ -1183,7 +1279,18 @@ export const DailyPlanView: React.FC = () => {
                         />
                         <div className="min-w-0">
                           <p className="font-semibold text-[#111418] dark:text-[#F3F5F7] truncate">
-                            {isSale ? 'Sold' : 'Added'} {tx.quantity} {matchedItem?.unit || 'units'} · {tx.itemName}
+                            {isSale
+                              ? language === 'hi'
+                                ? 'बिका'
+                                : 'Sold'
+                              : isDiscount
+                                ? language === 'hi'
+                                  ? 'ऑफ़र छूट'
+                                  : 'Offer'
+                                : language === 'hi'
+                                  ? 'स्टॉक जुड़ा'
+                                  : 'Added'}{' '}
+                            {tx.quantity} {matchedItem?.unit || 'units'} · {tx.itemName}
                           </p>
                           <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4]">
                             {tx.source === 'voice'
@@ -1205,7 +1312,9 @@ export const DailyPlanView: React.FC = () => {
                         className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
                           isSale
                             ? 'text-[#16A34A] dark:text-[#2ED47A]'
-                            : 'text-[#0097B2] dark:text-[#1DD3B0]'
+                            : isDiscount
+                              ? 'text-[#D99B0E] dark:text-[#F5B72F]'
+                              : 'text-[#0097B2] dark:text-[#1DD3B0]'
                         }`}
                       >
                         {isSale ? '+' : ''}₹{tx.totalAmount.toLocaleString('en-IN')}

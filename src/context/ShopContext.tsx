@@ -481,7 +481,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ),
       sub<ShopTransaction>(
         'transactions',
-        60,
+        200,
         setCloudTransactions,
         (a, b) => (extractTimestampMs(b.createdAt) || Date.now()) - (extractTimestampMs(a.createdAt) || Date.now()),
         (raw, id) => {
@@ -533,7 +533,27 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [authReady, uid, profileReady]);
 
   const items = isDemoMode ? demoItems : cloudItems;
-  const transactions = isDemoMode ? demoTransactions : cloudTransactions;
+  const invoices = isDemoMode ? demoInvoices : cloudInvoices;
+  const transactions = useMemo<ShopTransaction[]>(() => {
+    if (isDemoMode) return demoTransactions;
+    if (cloudTransactions.length > 0) return cloudTransactions;
+    if (cloudInvoices.length === 0) return [];
+    // Seamless fallback: surface POS invoice sales if transactions subcollection has not synced yet
+    return cloudInvoices.flatMap((inv) =>
+      inv.items.map((li, idx) => ({
+        id: `invtx_${inv.id}_${idx}`,
+        ownerId: inv.ownerId,
+        itemId: li.itemId,
+        itemName: li.name,
+        type: 'sale' as const,
+        quantity: li.quantity,
+        unitPrice: li.unitPrice,
+        totalAmount: Math.round(li.lineTotal),
+        source: 'pos_billing' as const,
+        localTime: inv.dateIso,
+      }))
+    );
+  }, [isDemoMode, demoTransactions, cloudTransactions, cloudInvoices]);
   const messages = isDemoMode
     ? demoMessages
     : cloudMessages.length > 0
@@ -543,7 +563,6 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const udhaarEntries = isDemoMode ? demoUdhaar : cloudUdhaar;
   const suppliers = isDemoMode ? demoSuppliers : cloudSuppliers;
   const purchaseOrders = isDemoMode ? demoPOs : cloudPOs;
-  const invoices = isDemoMode ? demoInvoices : cloudInvoices;
   const auditLogs = isDemoMode ? demoAuditLogs : cloudAuditLogs;
 
   const dailyActions = useMemo(
@@ -711,36 +730,43 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const txId = createSafeDocId('tx');
       const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
       const safeItemName = sanitizeString(tx.itemName, BLUEPRINT_LIMITS.itemNameMaxLen, 'Item');
+      const safeQty = Number.isFinite(tx.quantity) ? Math.max(0, Math.round(tx.quantity)) : 0;
+      const safeUnitPrice = Number.isFinite(tx.unitPrice) ? Math.max(0, Number(tx.unitPrice.toFixed(2))) : 0;
+      const safeTotal = Number.isFinite(tx.totalAmount) ? Math.max(0, Math.round(tx.totalAmount)) : 0;
+      const safeItemId = /^[a-zA-Z0-9_-]+$/.test(tx.itemId) ? tx.itemId : createSafeDocId('item');
+
+      const optimisticEntry: ShopTransaction = {
+        id: txId,
+        ownerId: uid || 'demo_shop',
+        itemId: safeItemId,
+        itemName: safeItemName,
+        type: tx.type,
+        quantity: safeQty,
+        unitPrice: safeUnitPrice,
+        totalAmount: safeTotal,
+        source: tx.source,
+        createdAt: Date.now(),
+        localTime: nowTime,
+      };
 
       if (!uid) {
-        setDemoTransactions((prev) => [
-          {
-            id: txId,
-            ownerId: 'demo_shop',
-            itemId: tx.itemId,
-            itemName: safeItemName,
-            type: tx.type,
-            quantity: Math.max(0, tx.quantity),
-            unitPrice: Math.max(0, tx.unitPrice),
-            totalAmount: Math.max(0, Math.round(tx.totalAmount)),
-            source: tx.source,
-            localTime: nowTime,
-          },
-          ...prev,
-        ]);
+        setDemoTransactions((prev) => [optimisticEntry, ...prev]);
         return;
       }
+
+      // Immediately show in "Today's Sales & Stock Log" even while Firestore syncs or offline
+      setCloudTransactions((prev) => [optimisticEntry, ...prev.filter((row) => row.id !== txId)]);
 
       if (!navigator.onLine) return;
       try {
         await setDoc(doc(db, 'users', uid, 'transactions', txId), {
           ownerId: uid,
-          itemId: tx.itemId,
+          itemId: safeItemId,
           itemName: safeItemName,
           type: tx.type,
-          quantity: Math.max(0, tx.quantity),
-          unitPrice: Math.max(0, tx.unitPrice),
-          totalAmount: Math.max(0, Math.round(tx.totalAmount)),
+          quantity: safeQty,
+          unitPrice: safeUnitPrice,
+          totalAmount: safeTotal,
           source: tx.source,
           createdAt: serverTimestamp(),
         });

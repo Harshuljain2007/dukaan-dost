@@ -627,7 +627,8 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'batches', 'expiryDateIso', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['discountPercent', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'expiryDateIso', 'addedAtIso', 'discountPercent', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'expiryDateIso', 'addedAtIso', 'discountPercent', 'batches', 'costPrice', 'barcode', 'gstRate', 'supplierId', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'unitPrice', 'expiryDateIso', 'addedAtIso', 'discountPercent', 'batches', 'costPrice', 'barcode', 'gstRate', 'supplierId', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'unit', 'unitPrice', 'costPrice', 'gstRate', 'barcode', 'expiryDateIso', 'discountPercent', 'batches', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           );
         allow delete: if isVerifiedUser() &&
