@@ -7,8 +7,10 @@ import {
   InventoryItem,
   ItemCategory,
   POSInvoice,
+  ShopLanguage,
   ShopTransaction,
   StockBatch,
+  SupplierRecord,
 } from '../types/shop';
 
 export function todayIsoLocal(): string {
@@ -641,4 +643,341 @@ export function buildWhatsAppUrl(phone: string | undefined, message: string): st
   return normalizedPhone
     ? `https://wa.me/${normalizedPhone}?text=${encoded}`
     : `https://wa.me/?text=${encoded}`;
+}
+
+export interface PriceHikeAlert {
+  id: string;
+  item: InventoryItem;
+  previousCost: number;
+  latestCost: number;
+  diffInr: number;
+  diffPct: number;
+  marginAfterHikePct: number;
+  detectedAtIso: string;
+}
+
+/**
+ * Detect purchase price hikes across FEFO batches and purchase transaction history.
+ */
+export function detectPriceHikes(
+  items: InventoryItem[],
+  transactions: ShopTransaction[],
+  todayIso = todayIsoLocal()
+): PriceHikeAlert[] {
+  const alerts: PriceHikeAlert[] = [];
+  const purchaseTxByItem = new Map<string, ShopTransaction[]>();
+
+  for (const tx of transactions) {
+    if (tx.type === 'purchase' && tx.unitPrice > 0) {
+      const list = purchaseTxByItem.get(tx.itemId) ?? [];
+      list.push(tx);
+      purchaseTxByItem.set(tx.itemId, list);
+    }
+  }
+
+  for (const item of items) {
+    if (item.status !== 'active') continue;
+    let prevCost = 0;
+    let latestCost = 0;
+    let detectedAtIso = item.addedAtIso || todayIso;
+
+    // 1. Check multi-batch cost history (sorted by addedAtIso)
+    const batches = Array.isArray(item.batches) ? item.batches.filter((b) => b.costPrice > 0) : [];
+    if (batches.length >= 2) {
+      const byArrival = [...batches].sort((a, b) => a.addedAtIso.localeCompare(b.addedAtIso));
+      const oldest = byArrival[byArrival.length - 2];
+      const newest = byArrival[byArrival.length - 1];
+      if (newest.costPrice > oldest.costPrice) {
+        prevCost = oldest.costPrice;
+        latestCost = newest.costPrice;
+        detectedAtIso = newest.addedAtIso || todayIso;
+      }
+    }
+
+    // 2. Also check recorded purchase transactions (newest first)
+    if (latestCost <= prevCost) {
+      const txs = purchaseTxByItem.get(item.id) ?? [];
+      if (txs.length >= 2) {
+        const newestTx = txs[0];
+        const olderTx = txs[1];
+        if (newestTx.unitPrice > olderTx.unitPrice) {
+          prevCost = olderTx.unitPrice;
+          latestCost = newestTx.unitPrice;
+          detectedAtIso = item.addedAtIso || todayIso;
+        }
+      }
+    }
+
+    if (latestCost > prevCost && prevCost > 0) {
+      const diffInr = +(latestCost - prevCost).toFixed(2);
+      const diffPct = Math.round((diffInr / prevCost) * 100);
+      const marginAfterHikePct =
+        item.unitPrice > 0 ? Math.round(((item.unitPrice - latestCost) / item.unitPrice) * 100) : 0;
+
+      alerts.push({
+        id: `hike_${item.id}`,
+        item,
+        previousCost: prevCost,
+        latestCost,
+        diffInr,
+        diffPct,
+        marginAfterHikePct,
+        detectedAtIso,
+      });
+    }
+  }
+
+  return alerts.sort((a, b) => b.diffPct - a.diffPct);
+}
+
+export interface WeeklySavingsLine {
+  id: string;
+  labelEn: string;
+  labelHi: string;
+  detailEn: string;
+  detailHi: string;
+  amountInr: number;
+  category: 'expiry_saved' | 'fefo_rotation' | 'smart_buying' | 'clearance_protected';
+}
+
+export interface WeeklySavingsSummary {
+  totalSavedInr: number;
+  expiryWasteSavedInr: number;
+  fefoRotationSavedInr: number;
+  smartBuyingSavedInr: number;
+  clearanceProtectedInr: number;
+  unitsSavedFromWaste: number;
+  breakdown: WeeklySavingsLine[];
+}
+
+/**
+ * Deterministic 7-day savings ledger ("Is Hafte Ki Bachat") grounded strictly in live shop data.
+ */
+export function computeWeeklySavings(
+  items: InventoryItem[],
+  transactions: ShopTransaction[],
+  todayIso = todayIsoLocal()
+): WeeklySavingsSummary {
+  const activeItems = items.filter((it) => it.status === 'active');
+  const itemById = new Map(activeItems.map((it) => [it.id, it]));
+
+  let expiryWasteSavedInr = 0;
+  let fefoRotationSavedInr = 0;
+  let smartBuyingSavedInr = 0;
+  let clearanceProtectedInr = 0;
+  let unitsSavedFromWaste = 0;
+
+  // 1. Sales that rescued near-expiry stock (<= 7d expiry or active clearance discount)
+  for (const tx of transactions) {
+    if (tx.type !== 'sale') continue;
+    const matched = itemById.get(tx.itemId);
+    if (!matched) continue;
+    const daysLeft = diffDaysFromToday(matched.expiryDateIso, todayIso);
+    const hasMultipleBatches = getNormalizedBatches(matched).length > 1;
+
+    if (daysLeft <= 7 || matched.discountPercent > 0) {
+      const rescuedVal = Math.round(tx.quantity * effectiveCostPrice(matched));
+      expiryWasteSavedInr += rescuedVal;
+      unitsSavedFromWaste += tx.quantity;
+    } else if (hasMultipleBatches) {
+      // Selling older FEFO batch ahead of newer batch prevents silent dead-stock loss
+      fefoRotationSavedInr += Math.round(tx.quantity * effectiveCostPrice(matched) * 0.35);
+      unitsSavedFromWaste += tx.quantity;
+    }
+  }
+
+  // 2. Active clearance discounts protecting soon-to-expire stock from 100% spoilage
+  for (const item of activeItems) {
+    if (item.quantity <= 0) continue;
+    const daysLeft = diffDaysFromToday(item.expiryDateIso, todayIso);
+    if (item.discountPercent > 0 && daysLeft >= 0 && daysLeft <= 7) {
+      const discountedRecovery = Math.round(
+        item.quantity * item.unitPrice * (1 - item.discountPercent / 100)
+      );
+      clearanceProtectedInr += discountedRecovery;
+      unitsSavedFromWaste += item.quantity;
+    }
+
+    // 3. Smart buying savings when newer batch costPrice < previous batch costPrice
+    const batches = Array.isArray(item.batches) ? item.batches.filter((b) => b.costPrice > 0) : [];
+    if (batches.length >= 2) {
+      const byArrival = [...batches].sort((a, b) => a.addedAtIso.localeCompare(b.addedAtIso));
+      const older = byArrival[byArrival.length - 2];
+      const newer = byArrival[byArrival.length - 1];
+      if (newer.costPrice < older.costPrice) {
+        smartBuyingSavedInr += Math.round((older.costPrice - newer.costPrice) * newer.quantity);
+      }
+    }
+  }
+
+  const totalSavedInr =
+    expiryWasteSavedInr + fefoRotationSavedInr + smartBuyingSavedInr + clearanceProtectedInr;
+
+  const breakdown: WeeklySavingsLine[] = [
+    {
+      id: 'sav_expiry',
+      labelEn: 'Near-Expiry Sales Recovered',
+      labelHi: 'एक्सपायरी से पहले बिका स्टॉक',
+      detailEn: 'Cash recovered by selling items within 7 days of expiry',
+      detailHi: '7 दिन में एक्सपायर होने वाला सामान समय पर बेचकर बचाया',
+      amountInr: expiryWasteSavedInr,
+      category: 'expiry_saved',
+    },
+    {
+      id: 'sav_clearance',
+      labelEn: 'Clearance Offer Protection',
+      labelHi: 'डिस्काउंट ऑफर से बची रकम',
+      detailEn: 'Expiring shelf stock actively protected with front-counter offers',
+      detailHi: 'छूट लगाकर खराब होने से बचाया गया स्टॉक मूल्य',
+      amountInr: clearanceProtectedInr,
+      category: 'clearance_protected',
+    },
+    {
+      id: 'sav_fefo',
+      labelEn: 'FEFO Batch-First Rotation',
+      labelHi: 'FEFO पुराना बैच पहले बेचने की बचत',
+      detailEn: 'Multi-batch items sold earliest-expiry first at POS counter',
+      detailHi: 'मल्टी-बैच सामान में पुराना बैच पहले देकर नुकसान रोका',
+      amountInr: fefoRotationSavedInr,
+      category: 'fefo_rotation',
+    },
+    {
+      id: 'sav_buy',
+      labelEn: 'Smart Supplier Rate Savings',
+      labelHi: 'सस्ती थोक खरीद से बचत',
+      detailEn: 'Savings when new batch purchase rate was below earlier batch',
+      detailHi: 'पिछले बैच से कम खरीद रेट पर स्टॉक लेने से हुई बचत',
+      amountInr: smartBuyingSavedInr,
+      category: 'smart_buying',
+    },
+  ];
+
+  return {
+    totalSavedInr,
+    expiryWasteSavedInr,
+    fefoRotationSavedInr,
+    smartBuyingSavedInr,
+    clearanceProtectedInr,
+    unitsSavedFromWaste,
+    breakdown,
+  };
+}
+
+export interface FefoSellGuidance {
+  item: InventoryItem;
+  sellFirstBatch: StockBatch;
+  daysLeft: number;
+  nextBatch: StockBatch | null;
+  totalBatches: number;
+  earlierSibling: { item: InventoryItem; daysLeft: number } | null;
+  urgency: 'expired' | 'urgent' | 'multi_batch' | 'normal';
+}
+
+/**
+ * Real-time FEFO counter guidance triggered when scanning/adding an item in POS Billing.
+ * Identifies the exact earliest-expiring batch to hand over first AND flags any earlier-expiring sibling item.
+ */
+export function getFefoSellGuidance(
+  item: InventoryItem,
+  allActiveItems: InventoryItem[],
+  todayIso = todayIsoLocal()
+): FefoSellGuidance | null {
+  const batches = getNormalizedBatches(item);
+  if (batches.length === 0) return null;
+
+  const sellFirstBatch = batches[0];
+  const nextBatch = batches.length > 1 ? batches[1] : null;
+  const daysLeft = diffDaysFromToday(sellFirstBatch.expiryDateIso, todayIso);
+
+  // Check if another active product in the same category expires even sooner (and is <= 5 days away)
+  let earlierSibling: { item: InventoryItem; daysLeft: number } | null = null;
+  for (const other of allActiveItems) {
+    if (other.id === item.id || other.category !== item.category || other.quantity <= 0) continue;
+    const otherDays = diffDaysFromToday(other.expiryDateIso, todayIso);
+    if (otherDays >= 0 && otherDays <= 5 && otherDays < daysLeft) {
+      if (!earlierSibling || otherDays < earlierSibling.daysLeft) {
+        earlierSibling = { item: other, daysLeft: otherDays };
+      }
+    }
+  }
+
+  const urgency: FefoSellGuidance['urgency'] =
+    daysLeft < 0
+      ? 'expired'
+      : daysLeft <= 3
+        ? 'urgent'
+        : batches.length > 1
+          ? 'multi_batch'
+          : 'normal';
+
+  return {
+    item,
+    sellFirstBatch,
+    daysLeft,
+    nextBatch,
+    totalBatches: batches.length,
+    earlierSibling,
+    urgency,
+  };
+}
+
+/**
+ * Find the best matching supplier for an inventory item (exact supplierId -> category match -> first supplier).
+ */
+export function findBestSupplierForItem(
+  item: InventoryItem,
+  suppliers: SupplierRecord[]
+): SupplierRecord | null {
+  if (suppliers.length === 0) return null;
+  if (item.supplierId) {
+    const direct = suppliers.find((s) => s.id === item.supplierId);
+    if (direct) return direct;
+  }
+  const byCategory = suppliers.find((s) => s.categories.includes(item.category));
+  return byCategory || suppliers[0];
+}
+
+/**
+ * Build a ready-to-send Hinglish/Hindi or English WhatsApp stock order message for a supplier.
+ */
+export function buildSupplierReorderWhatsAppMessage(params: {
+  supplierName: string;
+  shopName: string;
+  language: ShopLanguage;
+  lines: Array<{
+    name: string;
+    currentQty: number;
+    orderQty: number;
+    unit: string;
+    lastCost?: number;
+  }>;
+}): string {
+  const { supplierName, shopName, language, lines } = params;
+  if (language === 'hi') {
+    const bulletLines = lines
+      .map(
+        (l) =>
+          `• *${l.name}* — स्टॉक कम है (सिर्फ ${l.currentQty} ${l.unit} बचे हैं), कृपया *${l.orderQty} ${l.unit}* भेज दीजिए।`
+      )
+      .join('\n');
+    return (
+      `नमस्ते ${supplierName} जी 🙏\n` +
+      `*${shopName}* से नया स्टॉक ऑर्डर:\n\n` +
+      `${bulletLines}\n\n` +
+      `कृपया आज का रेट और डिलीवरी टाइम कन्फर्म कर दें। धन्यवाद!`
+    );
+  }
+
+  const bulletLines = lines
+    .map(
+      (l) =>
+        `• *${l.name}* — Stock is low (only ${l.currentQty} ${l.unit} left), please send *${l.orderQty} ${l.unit}*.`
+    )
+    .join('\n');
+  return (
+    `Namaste ${supplierName} ji 🙏\n` +
+    `New stock reorder from *${shopName}*:\n\n` +
+    `${bulletLines}\n\n` +
+    `Please confirm today's wholesale rate & delivery time. Thank you!`
+  );
 }

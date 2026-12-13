@@ -74,10 +74,14 @@ import {
   computeBusinessPerformance,
   computeExpiryAlerts,
   computeInventoryForecasts,
+  computeWeeklySavings,
   deductFefoBatches,
   defaultGstRate,
   detectInventoryAnomalies,
+  detectPriceHikes,
   effectiveCostPrice,
+  PriceHikeAlert,
+  WeeklySavingsSummary,
 } from '../lib/analytics';
 
 export type { ActiveTab };
@@ -118,6 +122,8 @@ interface ShopContextValue {
   forecasts: ForecastItem[];
   businessSummary: BusinessPerformanceSummary;
   anomalies: AnomalyFlag[];
+  priceHikeAlerts: PriceHikeAlert[];
+  weeklySavings: WeeklySavingsSummary;
   pendingVoiceActions: PendingVoiceAction[];
   updatePendingVoiceAction: (id: string, patch: Partial<PendingVoiceAction>) => void;
   removePendingVoiceAction: (id: string) => void;
@@ -560,6 +566,14 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => detectInventoryAnomalies(items, transactions, auditLogs, virtualTodayIso),
     [items, transactions, auditLogs, virtualTodayIso]
   );
+  const priceHikeAlerts = useMemo(
+    () => detectPriceHikes(items, transactions, virtualTodayIso),
+    [items, transactions, virtualTodayIso]
+  );
+  const weeklySavings = useMemo(
+    () => computeWeeklySavings(items, transactions, virtualTodayIso),
+    [items, transactions, virtualTodayIso]
+  );
 
   const loginWithGoogle = useCallback(async () => {
     setAuthError(null);
@@ -894,10 +908,16 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (existing) {
+        const previousCost = effectiveCostPrice(existing);
         const fefo = addFefoBatch(existing, qty, today, validExplicitExpiry, resolvedCost);
+        const nextSellingMrp =
+          typeof input.unitPrice === 'number' && input.unitPrice > 0
+            ? Math.round(input.unitPrice)
+            : existing.unitPrice;
         const updatedItem: InventoryItem = {
           ...existing,
           quantity: fefo.totalQuantity,
+          unitPrice: nextSellingMrp,
           expiryDateIso: fefo.earliestExpiryIso,
           addedAtIso: today,
           discountPercent: 0,
@@ -915,6 +935,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             await updateDoc(doc(db, 'users', uid, 'items', existing.id), {
               quantity: fefo.totalQuantity,
+              unitPrice: nextSellingMrp,
               expiryDateIso: fefo.earliestExpiryIso,
               addedAtIso: today,
               discountPercent: 0,
@@ -940,16 +961,31 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           source: input.source || 'manual',
         });
 
+        const priceIncreased =
+          typeof input.costPrice === 'number' && input.costPrice > 0 && resolvedCost > previousCost;
+        const hikeDiff = +(resolvedCost - previousCost).toFixed(2);
+        const hikePct = previousCost > 0 ? Math.round((hikeDiff / previousCost) * 100) : 0;
+
         await recordAudit({
           itemId: existing.id,
           itemName: existing.name,
-          eventType: 'stock_add',
+          eventType: priceIncreased ? 'anomaly_flag' : 'stock_add',
           deltaQty: qty,
           previousQty: existing.quantity,
           newQty: fefo.totalQuantity,
-          severity: 'info',
-          reason: `Added FEFO batch (+${qty} ${existing.unit}, Exp ${formatShortDate(validExplicitExpiry)})`,
+          severity: priceIncreased ? 'warning' : 'info',
+          reason: priceIncreased
+            ? `Purchase price hiked ₹${previousCost} → ₹${resolvedCost} (+₹${hikeDiff} / +${hikePct}%) on +${qty} ${existing.unit}`
+            : `Added FEFO batch (+${qty} ${existing.unit}, Exp ${formatShortDate(validExplicitExpiry)})`,
         });
+
+        if (priceIncreased) {
+          showToast(
+            language === 'hi'
+              ? `कीमत बढ़ी अलर्ट: ${existing.name} का खरीद रेट ₹${previousCost} → ₹${resolvedCost} (+${hikePct}%) बढ़ गया!`
+              : `Price Hike Alert: ${existing.name} purchase price rose ₹${previousCost} → ₹${resolvedCost} (+₹${hikeDiff} / +${hikePct}%)!`
+          );
+        }
 
         return updatedItem;
       }
@@ -2611,6 +2647,8 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     forecasts,
     businessSummary,
     anomalies,
+    priceHikeAlerts,
+    weeklySavings,
     pendingVoiceActions,
     updatePendingVoiceAction,
     removePendingVoiceAction,

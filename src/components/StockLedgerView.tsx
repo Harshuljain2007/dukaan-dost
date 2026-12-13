@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Download,
   Layers,
+  MessageCircle,
   Minus,
   PackagePlus,
   Pencil,
@@ -12,6 +13,7 @@ import {
   ScanBarcode,
   Tag,
   Trash2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
@@ -24,7 +26,13 @@ import {
   lookupShelfLife,
   SHELF_LIFE_TABLE,
 } from '../data/shelfLife';
-import { getNormalizedBatches } from '../lib/analytics';
+import {
+  buildSupplierReorderWhatsAppMessage,
+  buildWhatsAppUrl,
+  effectiveCostPrice,
+  findBestSupplierForItem,
+  getNormalizedBatches,
+} from '../lib/analytics';
 import { InventoryItem, ItemCategory } from '../types/shop';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
@@ -44,7 +52,10 @@ const CATEGORY_OPTIONS: { id: 'all' | ItemCategory; labelEn: string; labelHi: st
 export const StockLedgerView: React.FC = () => {
   const {
     items,
+    suppliers,
+    profile,
     expiryAlerts,
+    priceHikeAlerts,
     language,
     globalSearch,
     virtualTodayIso,
@@ -93,6 +104,32 @@ export const StockLedgerView: React.FC = () => {
     const computedExpiry = addDaysIso(getTodayIso(0), match.shelfLifeDays);
     return { ...match, computedExpiry };
   }, [formName, formCategory]);
+
+  // Match existing SKU while typing in Add modal to detect purchase price hike in real time
+  const matchedExistingForAdd = useMemo(() => {
+    if (editingItem) return editingItem;
+    const q = formName.trim().toLowerCase();
+    const bc = formBarcode.trim().toLowerCase();
+    if (!q && !bc) return null;
+    return (
+      items.find(
+        (it) =>
+          it.status === 'active' &&
+          ((q && (it.name.toLowerCase() === q || it.localName.toLowerCase().includes(q))) ||
+            (bc && it.barcode && it.barcode.toLowerCase() === bc))
+      ) || null
+    );
+  }, [editingItem, formName, formBarcode, items]);
+
+  const livePriceHikePreview = useMemo(() => {
+    if (!matchedExistingForAdd) return null;
+    const prevCost = effectiveCostPrice(matchedExistingForAdd);
+    const enteredCost = Number(formCostPrice);
+    if (!enteredCost || enteredCost <= prevCost) return null;
+    const diffInr = +(enteredCost - prevCost).toFixed(2);
+    const diffPct = Math.round((diffInr / prevCost) * 100);
+    return { prevCost, enteredCost, diffInr, diffPct };
+  }, [matchedExistingForAdd, formCostPrice]);
 
   const filteredItems = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -226,23 +263,30 @@ export const StockLedgerView: React.FC = () => {
           discountPercent: Math.max(0, Math.min(70, Number(formDiscount) || 0)),
         });
       } else {
+        const prevCostForHike = matchedExistingForAdd ? effectiveCostPrice(matchedExistingForAdd) : 0;
+        const enteredCost = Number(formCostPrice) > 0 ? Number(formCostPrice) : undefined;
+        const willTriggerHikeToast =
+          Boolean(matchedExistingForAdd && enteredCost && enteredCost > prevCostForHike);
+
         const added = await addOrRestockItem({
           name: formName.trim(),
           category: autoShelfPreview?.category || formCategory,
           quantity: Math.max(1, Number(formQty) || 1),
           unit: formUnit.trim() || autoShelfPreview?.unit || 'pkts',
           unitPrice: Number(formPrice) > 0 ? Number(formPrice) : autoShelfPreview?.unitPrice,
-          costPrice: Number(formCostPrice) > 0 ? Number(formCostPrice) : undefined,
+          costPrice: enteredCost,
           barcode: formBarcode.trim() || undefined,
           gstRate: Number(formGstRate) || 0,
           explicitExpiryIso: formExpiryIso.trim() || undefined,
           source: 'manual',
         });
-        showToast(
-          language === 'hi'
-            ? `${added.name} स्टॉक में जुड़ा (FEFO एक्सपायरी ${formatShortDate(added.expiryDateIso)})।`
-            : `Saved ${added.name} (FEFO Exp ${formatShortDate(added.expiryDateIso)}).`
-        );
+        if (!willTriggerHikeToast) {
+          showToast(
+            language === 'hi'
+              ? `${added.name} स्टॉक में जुड़ा (FEFO एक्सपायरी ${formatShortDate(added.expiryDateIso)})।`
+              : `Saved ${added.name} (FEFO Exp ${formatShortDate(added.expiryDateIso)}).`
+          );
+        }
       }
       setModalOpen(false);
     } finally {
@@ -311,6 +355,50 @@ export const StockLedgerView: React.FC = () => {
             </button>
           ))}
         </div>
+
+        {/* Purchase Price Hike Alert Strip */}
+        {priceHikeAlerts.length > 0 && (
+          <div className="rounded-xl border border-[#F04452]/35 bg-[#F04452]/8 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#F04452]">
+                <TrendingUp className="h-4 w-4 shrink-0" />
+                <span>
+                  {language === 'hi'
+                    ? `खरीद कीमत बढ़ी अलर्ट (${priceHikeAlerts.length} आइटम)`
+                    : `Purchase Price Hike Detected (${priceHikeAlerts.length} SKU${priceHikeAlerts.length > 1 ? 's' : ''})`}
+                </span>
+              </div>
+              <span className="text-[11px] text-[#64748B] dark:text-[#9AA3B2]">
+                {language === 'hi' ? 'मार्जिन बचाने के लिए MRP जांचें' : 'Review selling MRP to protect margin'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {priceHikeAlerts.slice(0, 4).map((alert) => (
+                <div
+                  key={alert.id}
+                  className="flex items-center gap-2.5 rounded-lg border border-[#F04452]/25 bg-white dark:bg-[#15181C] px-3 py-1.5 text-xs"
+                >
+                  <span className="font-semibold text-[#111418] dark:text-white">
+                    {alert.item.name}
+                  </span>
+                  <span className="font-mono tabular-nums text-[#F04452] font-bold">
+                    ₹{alert.previousCost} → ₹{alert.latestCost} (+{alert.diffPct}%)
+                  </span>
+                  <span className="font-mono text-[11px] text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                    Margin {alert.marginAfterHikePct}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditModal(alert.item)}
+                    className="rounded-md bg-[#0097B2]/15 px-2 py-0.5 text-[11px] font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:bg-[#0097B2] hover:text-white transition-colors cursor-pointer"
+                  >
+                    {language === 'hi' ? 'MRP बदलें' : 'Update MRP'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -598,6 +686,40 @@ export const StockLedgerView: React.FC = () => {
                                 <span>5</span>
                               </motion.button>
                             </AnimatedTooltip>
+                            {(item.quantity <= 4 || daysStock < 2.6) && (() => {
+                              const sup = findBestSupplierForItem(item, suppliers);
+                              const orderQty = Math.max(10, Math.ceil((item.avgDailySales || 3) * 5));
+                              const waMsg = buildSupplierReorderWhatsAppMessage({
+                                supplierName: sup?.name || 'Supplier',
+                                shopName: profile?.shopName || 'Dukaan Dost Store',
+                                language,
+                                lines: [
+                                  {
+                                    name: item.name,
+                                    currentQty: item.quantity,
+                                    orderQty,
+                                    unit: item.unit,
+                                    lastCost: effectiveCostPrice(item),
+                                  },
+                                ],
+                              });
+                              return (
+                                <AnimatedTooltip
+                                  label={`WhatsApp Order to ${sup?.name || 'Supplier'} (+${orderQty} ${item.unit})`}
+                                  side="top"
+                                >
+                                  <a
+                                    href={buildWhatsAppUrl(sup?.phone, waMsg)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#1DD3B0]/45 bg-[#1DD3B0]/12 px-2 py-1.5 text-[11px] font-bold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors whitespace-nowrap"
+                                  >
+                                    <MessageCircle className="h-3 w-3" />
+                                    <span>Order</span>
+                                  </a>
+                                </AnimatedTooltip>
+                              );
+                            })()}
                             <AnimatedTooltip label={`Edit ${item.name}`} side="top">
                               <motion.button
                                 type="button"
@@ -859,6 +981,84 @@ export const StockLedgerView: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      {language === 'hi' ? 'खरीद मूल्य (Purchase Price ₹)' : 'Purchase Price (Cost ₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99999}
+                      step="0.5"
+                      value={formCostPrice}
+                      onChange={(e) => setFormCostPrice(e.target.value)}
+                      placeholder={String(
+                        matchedExistingForAdd
+                          ? effectiveCostPrice(matchedExistingForAdd)
+                          : Math.round((Number(formPrice) || autoShelfPreview?.unitPrice || 40) * 0.84)
+                      )}
+                      className={`w-full min-h-[42px] rounded-lg border bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white focus:outline-none ${
+                        livePriceHikePreview
+                          ? 'border-[#F04452] focus:border-[#F04452]'
+                          : 'border-[#CBD5E1] dark:border-[#2A303B] focus:border-[#0097B2]'
+                      }`}
+                    />
+                    {matchedExistingForAdd && (
+                      <p className="mt-1 font-mono text-[10px] text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                        {language === 'hi' ? 'पिछला खरीद रेट:' : 'Last purchase:'} ₹
+                        {effectiveCostPrice(matchedExistingForAdd)}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
+                      {language === 'hi' ? 'बिक्री MRP (₹)' : 'Selling MRP (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99999}
+                      value={formPrice}
+                      onChange={(e) => setFormPrice(e.target.value)}
+                      placeholder={String(
+                        matchedExistingForAdd?.unitPrice || autoShelfPreview?.unitPrice || 40
+                      )}
+                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white focus:outline-none focus:border-[#0097B2]"
+                    />
+                  </div>
+                </div>
+
+                {livePriceHikePreview && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F04452]/40 bg-[#F04452]/10 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2 text-[#F04452] font-semibold">
+                      <TrendingUp className="h-4 w-4 shrink-0" />
+                      <span>
+                        {language === 'hi'
+                          ? `कीमत बढ़ी! ₹${livePriceHikePreview.prevCost} → ₹${livePriceHikePreview.enteredCost} (+₹${livePriceHikePreview.diffInr} / +${livePriceHikePreview.diffPct}%)`
+                          : `Price Hike! ₹${livePriceHikePreview.prevCost} → ₹${livePriceHikePreview.enteredCost} (+₹${livePriceHikePreview.diffInr} / +${livePriceHikePreview.diffPct}%)`}
+                      </span>
+                    </div>
+                    {matchedExistingForAdd && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormPrice(
+                            String(
+                              Math.ceil(matchedExistingForAdd.unitPrice + livePriceHikePreview.diffInr)
+                            )
+                          )
+                        }
+                        className="rounded-md bg-[#F04452] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
+                      >
+                        {language === 'hi'
+                          ? `MRP +₹${livePriceHikePreview.diffInr} करें`
+                          : `Match MRP +₹${livePriceHikePreview.diffInr}`}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
                       Category
                     </label>
                     <select
@@ -873,36 +1073,6 @@ export const StockLedgerView: React.FC = () => {
                       <option value="beverages">Beverages</option>
                       <option value="medical">Medical</option>
                     </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
-                      Price (₹)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={99999}
-                      value={formPrice}
-                      onChange={(e) => setFormPrice(e.target.value)}
-                      placeholder={String(autoShelfPreview?.unitPrice || 40)}
-                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
-                      Barcode / EAN (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      value={formBarcode}
-                      onChange={(e) => setFormBarcode(e.target.value)}
-                      placeholder="8901262010012"
-                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-xs text-[#111418] dark:text-white"
-                    />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
@@ -924,16 +1094,15 @@ export const StockLedgerView: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1.5">
-                      Cost Price (₹)
+                      Barcode / EAN (Optional)
                     </label>
                     <input
-                      type="number"
-                      min={1}
-                      max={99999}
-                      value={formCostPrice}
-                      onChange={(e) => setFormCostPrice(e.target.value)}
-                      placeholder={String(Math.round((Number(formPrice) || autoShelfPreview?.unitPrice || 40) * 0.84))}
-                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-sm text-[#111418] dark:text-white"
+                      type="text"
+                      maxLength={40}
+                      value={formBarcode}
+                      onChange={(e) => setFormBarcode(e.target.value)}
+                      placeholder="8901262010012"
+                      className="w-full min-h-[42px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-[#F8FAFC] dark:bg-[#111418] px-3.5 py-2 font-mono text-xs text-[#111418] dark:text-white"
                     />
                   </div>
                   <div>

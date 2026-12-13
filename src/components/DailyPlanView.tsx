@@ -5,19 +5,27 @@ import {
   ArrowRight,
   CheckCircle2,
   Hourglass,
+  MessageCircle,
   Mic,
   Minus,
   Package,
   PackagePlus,
+  PiggyBank,
   Plus,
   ScanBarcode,
   ShoppingBag,
   Tag,
+  TrendingUp,
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { diffDaysIso, formatShortDate, SHELF_LIFE_TABLE } from '../data/shelfLife';
 import { ItemCategory } from '../types/shop';
+import {
+  buildSupplierReorderWhatsAppMessage,
+  buildWhatsAppUrl,
+  findBestSupplierForItem,
+} from '../lib/analytics';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AnimatedTooltip, MagneticButton, TiltCard } from './MotionPrimitives';
 import { ProductBadge } from './ProductBadge';
@@ -30,6 +38,10 @@ export const DailyPlanView: React.FC = () => {
     items,
     transactions,
     dailyActions,
+    suppliers,
+    profile,
+    priceHikeAlerts,
+    weeklySavings,
     language,
     isLoadingData,
     globalSearch,
@@ -370,6 +382,123 @@ export const DailyPlanView: React.FC = () => {
               </span>
             </p>
           </TiltCard>
+        </section>
+
+        {/* ROW 1.5: Is Hafte Ki Bachat (Weekly Total Money Saved) + Purchase Price Hike Watch */}
+        <section
+          className={`grid grid-cols-1 gap-4 ${
+            priceHikeAlerts.length > 0 ? 'lg:grid-cols-12' : ''
+          }`}
+        >
+          <div
+            className={`${
+              priceHikeAlerts.length > 0 ? 'lg:col-span-7' : ''
+            } rounded-xl border border-[#1DD3B0]/35 bg-white dark:bg-[#15181C] p-5`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1DD3B0]/14 text-[#0B8770] dark:text-[#1DD3B0] shrink-0">
+                  <PiggyBank className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[#111418] dark:text-white">
+                    {language === 'hi'
+                      ? 'इस हफ्ते की कुल बचत (पैसा बचाया)'
+                      : 'Weekly Total Money Saved'}
+                  </h2>
+                  <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
+                    {language === 'hi'
+                      ? `${weeklySavings.unitsSavedFromWaste} यूनिट खराब होने से बचाए गए · लाइव रिकॉर्ड से हिसाब`
+                      : `${weeklySavings.unitsSavedFromWaste} units rescued from expiry & waste · calculated from live ledger`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <p className="font-mono text-2xl sm:text-3xl font-bold text-[#0B8770] dark:text-[#1DD3B0] tabular-nums">
+                  ₹{weeklySavings.totalSavedInr.toLocaleString('en-IN')}
+                </p>
+                <p className="text-[11px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'पिछले 7 दिन' : 'Last 7 days'}
+                </p>
+              </div>
+            </div>
+
+            <div
+              className={`mt-4 grid grid-cols-1 sm:grid-cols-2 ${
+                priceHikeAlerts.length === 0 ? 'lg:grid-cols-4' : ''
+              } gap-2.5`}
+            >
+              {weeklySavings.breakdown.map((line) => (
+                <div
+                  key={line.id}
+                  className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2.5"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#334155] dark:text-[#D5DBE3] truncate">
+                      {language === 'hi' ? line.labelHi : line.labelEn}
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[#0B8770] dark:text-[#1DD3B0] tabular-nums shrink-0">
+                      ₹{line.amountInr.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-[#64748B] dark:text-[#8E96A4]">
+                    {language === 'hi' ? line.detailHi : line.detailEn}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {priceHikeAlerts.length > 0 && (
+            <div className="lg:col-span-5 rounded-xl border border-[#F04452]/40 bg-[#FEF2F2]/70 dark:bg-[#211316] p-5 flex flex-col justify-between gap-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#C81E2B] dark:text-[#FF7882]">
+                    <TrendingUp className="h-4 w-4 shrink-0" />
+                    <h2 className="font-display text-sm sm:text-base font-bold">
+                      {language === 'hi'
+                        ? `खरीद मूल्य बढ़ा (${priceHikeAlerts.length} आइटम)`
+                        : `Purchase Price Hikes (${priceHikeAlerts.length})`}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('stock')}
+                    className="text-[11px] font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    {language === 'hi' ? 'MRP अपडेट करें →' : 'Update MRP →'}
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-[#64748B] dark:text-[#B9A4A8]">
+                  {language === 'hi'
+                    ? 'पिछली खरीद की तुलना में इन उत्पादों का थोक रेट बढ़ गया है।'
+                    : 'Wholesale purchase rate rose compared to earlier stock batches.'}
+                </p>
+
+                <div className="mt-3 space-y-2">
+                  {priceHikeAlerts.slice(0, 3).map((alert) => (
+                    <div
+                      key={alert.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[#F04452]/25 bg-white/85 dark:bg-[#15181C] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#111418] dark:text-white truncate">
+                          {alert.item.name}
+                        </p>
+                        <p className="font-mono text-[11px] text-[#64748B] dark:text-[#9AA3B2] tabular-nums">
+                          ₹{alert.previousCost} → <strong className="text-[#F04452]">₹{alert.latestCost}</strong> · MRP ₹{alert.item.unitPrice}
+                        </p>
+                      </div>
+                      <span className="rounded-md bg-[#F04452]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#F04452] tabular-nums shrink-0">
+                        +{alert.diffPct}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* ROW 2: 3 MediServe Analytics Charts (Lime Bar · Gold Line · 4-Color Donut) */}
@@ -924,15 +1053,50 @@ export const DailyPlanView: React.FC = () => {
                               : `Apply ${act.suggestedDiscount}%`}
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleQuickRestock(act.id, act.item, act.suggestedReorderQty || 10)
-                            }
-                            className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            +{act.suggestedReorderQty || 10} {act.item.unit}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {(() => {
+                              const sup = findBestSupplierForItem(act.item, suppliers);
+                              const orderQty = act.suggestedReorderQty || 10;
+                              const msg = buildSupplierReorderWhatsAppMessage({
+                                supplierName: sup?.name || 'Supplier',
+                                shopName: profile?.shopName || 'Dukaan Dost Kirana',
+                                language,
+                                lines: [
+                                  {
+                                    name: act.item.name,
+                                    currentQty: act.item.quantity,
+                                    orderQty,
+                                    unit: act.item.unit,
+                                  },
+                                ],
+                              });
+                              return (
+                                <a
+                                  href={buildWhatsAppUrl(sup?.phone, msg)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={
+                                    language === 'hi'
+                                      ? 'WhatsApp पर सप्लायर को ऑर्डर भेजें'
+                                      : 'Send low-stock order on WhatsApp'
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#1DD3B0]/50 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-xs font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors whitespace-nowrap"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span>{language === 'hi' ? 'ऑर्डर' : 'Order'}</span>
+                                </a>
+                              );
+                            })()}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickRestock(act.id, act.item, act.suggestedReorderQty || 10)
+                              }
+                              className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              +{act.suggestedReorderQty || 10} {act.item.unit}
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>

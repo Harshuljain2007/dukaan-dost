@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
+  Clock,
   CreditCard,
+  Layers,
   Loader2,
   Minus,
   Plus,
@@ -20,7 +23,14 @@ import {
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { POSInvoice } from '../types/shop';
-import { buildWhatsAppUrl, defaultGstRate } from '../lib/analytics';
+import {
+  buildWhatsAppUrl,
+  defaultGstRate,
+  FefoSellGuidance,
+  getFefoSellGuidance,
+  getNormalizedBatches,
+} from '../lib/analytics';
+import { formatShortDate } from '../data/shelfLife';
 import { ProductBadge } from './ProductBadge';
 import { AnimatedCounter, MagneticButton, TiltCard } from './MotionPrimitives';
 
@@ -36,6 +46,7 @@ export const SmartBillingView: React.FC = () => {
     invoices,
     language,
     profile,
+    virtualTodayIso,
     createPOSInvoice,
     showToast,
   } = useShop();
@@ -50,6 +61,7 @@ export const SmartBillingView: React.FC = () => {
   const [redeemPoints, setRedeemPoints] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<POSInvoice | null>(null);
+  const [activeFefoGuidance, setActiveFefoGuidance] = useState<FefoSellGuidance | null>(null);
 
   // Camera barcode scanner modal state
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -80,9 +92,35 @@ export const SmartBillingView: React.FC = () => {
     [customers, selectedCustomerId]
   );
 
-  const addToCart = (itemId: string) => {
+  const addToCart = (itemId: string, options?: { fromScan?: boolean }) => {
     const item = activeItems.find((it) => it.id === itemId);
     if (!item) return;
+
+    const guidance = getFefoSellGuidance(item, activeItems, virtualTodayIso);
+    if (guidance) {
+      setActiveFefoGuidance(guidance);
+      const expStr = formatShortDate(guidance.sellFirstBatch.expiryDateIso);
+      if (guidance.urgency === 'expired') {
+        showToast(
+          language === 'hi'
+            ? `सावधान! ${item.name} का बैच (Exp ${expStr}) एक्सपायर हो चुका है — ग्राहक को न दें!`
+            : `STOP: Earliest batch of ${item.name} (Exp ${expStr}) is EXPIRED — do not hand over!`
+        );
+      } else if (guidance.urgency === 'urgent' || guidance.urgency === 'multi_batch') {
+        showToast(
+          language === 'hi'
+            ? `FEFO सुझाव: पहले ${item.name} का Exp ${expStr} वाला बैच ग्राहक को दें (${guidance.sellFirstBatch.quantity} ${item.unit} बचे)।`
+            : `FEFO: Hand over ${item.name} Batch #1 (Exp ${expStr} · ${guidance.sellFirstBatch.quantity} ${item.unit}) FIRST!`
+        );
+      } else if (options?.fromScan) {
+        showToast(
+          language === 'hi'
+            ? `स्कैन हुआ: ${item.name} (Exp ${expStr}) बिल में जुड़ा`
+            : `Scanned: ${item.name} (Exp ${expStr}) added to bill`
+        );
+      }
+    }
+
     setCart((prev) => {
       const existing = prev.find((l) => l.itemId === itemId);
       if (existing) {
@@ -113,13 +151,17 @@ export const SmartBillingView: React.FC = () => {
   const handleBarcodeLookup = (rawCode: string) => {
     const code = rawCode.trim();
     if (!code) return;
-    const match = activeItems.find(
-      (it) => it.barcode === code || it.name.toLowerCase() === code.toLowerCase()
-    );
+    const lower = code.toLowerCase();
+    const match =
+      activeItems.find((it) => it.barcode === code || it.name.toLowerCase() === lower) ||
+      activeItems.find(
+        (it) =>
+          it.name.toLowerCase().includes(lower) ||
+          (it.localName || '').toLowerCase().includes(lower)
+      );
     if (match) {
-      addToCart(match.id);
+      addToCart(match.id, { fromScan: true });
       setBarcodeInput('');
-      showToast(language === 'hi' ? `स्कैन हुआ: ${match.name} कार्ट में जुड़ा` : `Scanned: ${match.name} added to bill`);
     } else {
       showToast(language === 'hi' ? `बारकोड ${code} स्टॉक में नहीं मिला।` : `Barcode ${code} not found in stock.`);
     }
@@ -367,6 +409,136 @@ export const SmartBillingView: React.FC = () => {
         </div>
       </div>
 
+      {/* Live FEFO Sell-First Counter Guidance Banner (triggered on scan or product tap) */}
+      {activeFefoGuidance && (
+        <div
+          className={`rounded-2xl border p-4 shadow-sm transition-all ${
+            activeFefoGuidance.urgency === 'expired'
+              ? 'border-[#F04452] bg-[#FEF2F2] dark:bg-[#241317]'
+              : activeFefoGuidance.urgency === 'urgent'
+                ? 'border-[#F5B72F] bg-[#FFFBEB] dark:bg-[#201C12]'
+                : activeFefoGuidance.urgency === 'multi_batch'
+                  ? 'border-[#0097B2] bg-[#ECFEFF] dark:bg-[#111E24]'
+                  : 'border-[#1DD3B0]/45 bg-[#F0FDF9] dark:bg-[#111E1B]'
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <ProductBadge
+                name={activeFefoGuidance.item.name}
+                category={activeFefoGuidance.item.category}
+                size="sm"
+              />
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                      activeFefoGuidance.urgency === 'expired'
+                        ? 'bg-[#F04452] text-white'
+                        : activeFefoGuidance.urgency === 'urgent'
+                          ? 'bg-[#F5B72F] text-[#0D0F10]'
+                          : 'bg-[#0097B2] text-white'
+                    }`}
+                  >
+                    {activeFefoGuidance.urgency === 'expired' ? (
+                      <AlertTriangle className="h-3 w-3" />
+                    ) : (
+                      <Layers className="h-3 w-3" />
+                    )}
+                    <span>
+                      {activeFefoGuidance.urgency === 'expired'
+                        ? language === 'hi'
+                          ? 'एक्सपायर्ड — न बेचें'
+                          : 'EXPIRED — DO NOT SELL'
+                        : language === 'hi'
+                          ? 'पहले यह बैच दें (FEFO)'
+                          : 'HAND OVER THIS BATCH FIRST (FEFO)'}
+                    </span>
+                  </span>
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    {activeFefoGuidance.item.name}
+                  </span>
+                  {activeFefoGuidance.totalBatches > 1 && (
+                    <span className="font-mono text-[11px] font-semibold text-[#0097B2] dark:text-[#1DD3B0]">
+                      {activeFefoGuidance.totalBatches} {language === 'hi' ? 'बैच स्टॉक में' : 'batches in stock'}
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-700 dark:text-[#D5DBE3]">
+                  {activeFefoGuidance.urgency === 'expired' ? (
+                    language === 'hi' ? (
+                      <>
+                        बैच #1 (<strong className="font-mono text-[#F04452]">Exp {formatShortDate(activeFefoGuidance.sellFirstBatch.expiryDateIso)}</strong>) एक्सपायर हो चुका है — इसे तुरंत शेल्फ से हटाएं।
+                      </>
+                    ) : (
+                      <>
+                        Batch #1 (<strong className="font-mono text-[#F04452]">Exp {formatShortDate(activeFefoGuidance.sellFirstBatch.expiryDateIso)}</strong>) has expired — pull from shelf immediately.
+                      </>
+                    )
+                  ) : language === 'hi' ? (
+                    <>
+                      ग्राहक को पहले <strong className="font-mono text-slate-900 dark:text-white">Exp {formatShortDate(activeFefoGuidance.sellFirstBatch.expiryDateIso)}</strong> वाला पैकेट दें (<strong>{activeFefoGuidance.sellFirstBatch.quantity} {activeFefoGuidance.item.unit}</strong> बचे ·{' '}
+                      <span className="font-mono">{activeFefoGuidance.daysLeft === 0 ? 'आज एक्सपायरी' : `${activeFefoGuidance.daysLeft} दिन बाकी`}</span>)।
+                      {activeFefoGuidance.nextBatch && (
+                        <>
+                          {' '}नया बैच (<span className="font-mono">Exp {formatShortDate(activeFefoGuidance.nextBatch.expiryDateIso)}</span>) बाद के लिए रखें।
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      Give customer <strong className="font-mono text-slate-900 dark:text-white">Batch #1 · Exp {formatShortDate(activeFefoGuidance.sellFirstBatch.expiryDateIso)}</strong> first (<strong>{activeFefoGuidance.sellFirstBatch.quantity} {activeFefoGuidance.item.unit}</strong> left ·{' '}
+                      <span className="font-mono">{activeFefoGuidance.daysLeft === 0 ? 'Expires today' : `${activeFefoGuidance.daysLeft}d left`}</span>).
+                      {activeFefoGuidance.nextBatch && (
+                        <>
+                          {' '}Hold newer batch (<span className="font-mono">Exp {formatShortDate(activeFefoGuidance.nextBatch.expiryDateIso)}</span>) for later.
+                        </>
+                      )}
+                    </>
+                  )}
+                </p>
+
+                {activeFefoGuidance.earlierSibling && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F5B72F]/45 bg-[#F5B72F]/12 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-slate-800 dark:text-[#FDE68A]">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-[#D99B0E] dark:text-[#F5B72F]" />
+                      <span>
+                        {language === 'hi' ? (
+                          <>
+                            इसी कैटेगरी में <strong>{activeFefoGuidance.earlierSibling.item.name}</strong> और जल्दी एक्सपायर हो रहा है (<strong>{activeFefoGuidance.earlierSibling.daysLeft} दिन</strong>) — ग्राहक को पहले इसे सुझाएं!
+                          </>
+                        ) : (
+                          <>
+                            <strong>{activeFefoGuidance.earlierSibling.item.name}</strong> in the same category expires even sooner (<strong>{activeFefoGuidance.earlierSibling.daysLeft}d</strong>) — suggest selling it first!
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => addToCart(activeFefoGuidance.earlierSibling!.item.id)}
+                      className="rounded-lg bg-[#F5B72F] px-2.5 py-1 text-[11px] font-bold text-[#0D0F10] hover:bg-[#E2A51F] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {language === 'hi' ? '+ पहले वाला जोड़ें' : '+ Add Earlier Item'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Dismiss FEFO guidance"
+              onClick={() => setActiveFefoGuidance(null)}
+              className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Split: Product Picker (left) + Cart & GST Checkout (right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left Catalog */}
@@ -411,6 +583,8 @@ export const SmartBillingView: React.FC = () => {
               const inCart = cart.find((c) => c.itemId === item.id)?.quantity || 0;
               const gst = item.gstRate ?? defaultGstRate(item.category);
               const effPrice = Math.round(item.unitPrice * (1 - (item.discountPercent || 0) / 100));
+              const batches = getNormalizedBatches(item);
+              const earliestExp = batches[0]?.expiryDateIso || item.expiryDateIso;
               return (
                 <TiltCard
                   key={item.id}
@@ -431,8 +605,8 @@ export const SmartBillingView: React.FC = () => {
                   <div className="mt-2.5">
                     <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{item.name}</p>
                     <p className="text-[11px] text-slate-500 dark:text-[#7E8792] truncate">
-                      {item.quantity} {item.unit} {language === 'hi' ? 'उपलब्ध' : 'in stock'}
-                      {item.barcode ? ` · ${item.barcode.slice(-4)}` : ''}
+                      {item.quantity} {item.unit} · Exp {formatShortDate(earliestExp)}
+                      {batches.length > 1 ? ` · ${batches.length} batches` : ''}
                     </p>
                   </div>
                   <div className="mt-3 flex items-center justify-between">
@@ -551,7 +725,10 @@ export const SmartBillingView: React.FC = () => {
             </div>
           ) : (
             <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-              {totals.detailed.map(({ item, quantity, gstRate, lineGross }) => (
+              {totals.detailed.map(({ item, quantity, gstRate, lineGross }) => {
+                const batches = getNormalizedBatches(item);
+                const firstExp = batches[0]?.expiryDateIso || item.expiryDateIso;
+                return (
                 <div
                   key={item.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 dark:border-[#22272E] bg-slate-50/70 dark:bg-[#111417] px-3 py-2"
@@ -559,7 +736,10 @@ export const SmartBillingView: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{item.name}</p>
                     <p className="text-[10px] text-slate-500 dark:text-[#7E8792]">
-                      ₹{item.unitPrice} · GST {gstRate}%
+                      ₹{item.unitPrice} · GST {gstRate}% ·{' '}
+                      <span className="font-mono font-semibold text-[#0097B2] dark:text-[#1DD3B0]">
+                        FEFO: Exp {formatShortDate(firstExp)}
+                      </span>
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -592,7 +772,8 @@ export const SmartBillingView: React.FC = () => {
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

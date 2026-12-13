@@ -11,6 +11,7 @@ import {
   ScanBarcode,
   Sparkles,
   Trash2,
+  TrendingUp,
   Volume2,
   VolumeX,
   X,
@@ -22,7 +23,7 @@ import {
   getTodayIso,
   lookupShelfLife,
 } from '../data/shelfLife';
-import { defaultGstRate } from '../lib/analytics';
+import { defaultGstRate, effectiveCostPrice } from '../lib/analytics';
 import { InventoryItem, ItemCategory, normalizeCategory } from '../types/shop';
 import { ProductBadge } from './ProductBadge';
 import { MagneticButton } from './MotionPrimitives';
@@ -558,6 +559,12 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
     if (!activeDraft || !activeDraft.name.trim() || savingAll) return;
     setSavingAll(true);
     try {
+      const matchedBefore = activeDraft.matchedItemId
+        ? activeItems.find((i) => i.id === activeDraft.matchedItemId)
+        : undefined;
+      const prevCost = matchedBefore ? effectiveCostPrice(matchedBefore) : 0;
+      const willTriggerHikeToast = Boolean(matchedBefore && activeDraft.costPrice > prevCost);
+
       const added = await addOrRestockItem({
         name: activeDraft.name.trim(),
         localName: activeDraft.localName.trim() || undefined,
@@ -571,11 +578,13 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
         explicitExpiryIso: activeDraft.explicitExpiryIso || undefined,
         source: 'bill_ocr',
       });
-      showToast(
-        language === 'hi'
-          ? `स्कैन से स्टॉक जुड़ा: +${activeDraft.quantity} ${added.name} (Exp ${formatShortDate(added.expiryDateIso)})`
-          : `Added +${activeDraft.quantity} ${added.name} via scan (FEFO Exp ${formatShortDate(added.expiryDateIso)})`
-      );
+      if (!willTriggerHikeToast) {
+        showToast(
+          language === 'hi'
+            ? `स्कैन से स्टॉक जुड़ा: +${activeDraft.quantity} ${added.name} (Exp ${formatShortDate(added.expiryDateIso)})`
+            : `Added +${activeDraft.quantity} ${added.name} via scan (FEFO Exp ${formatShortDate(added.expiryDateIso)})`
+        );
+      }
       setActiveDraft(null);
       setManualCode('');
       if (queue.length === 0) {
@@ -992,22 +1001,11 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
 
                     <div>
                       <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1">
-                        {language === 'hi' ? 'MRP (₹) / खरीद मूल्य (₹)' : 'Selling MRP (₹) / Cost (₹)'}
+                        {language === 'hi'
+                          ? 'खरीद मूल्य (Purchase ₹) / बिक्री MRP (₹)'
+                          : 'Purchase Price (₹) / Selling MRP (₹)'}
                       </label>
                       <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="number"
-                          min={1}
-                          max={99999}
-                          value={activeDraft.unitPrice}
-                          onChange={(e) =>
-                            setActiveDraft((d) =>
-                              d ? { ...d, unitPrice: Math.max(1, Number(e.target.value) || 1) } : d
-                            )
-                          }
-                          aria-label="MRP in Rupees"
-                          className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-white dark:bg-[#15181C] px-3 font-mono text-sm text-[#111418] dark:text-white"
-                        />
                         <input
                           type="number"
                           min={1}
@@ -1018,11 +1016,62 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
                               d ? { ...d, costPrice: Math.max(1, Number(e.target.value) || 1) } : d
                             )
                           }
-                          aria-label="Cost price in Rupees"
+                          aria-label="Purchase price in Rupees"
+                          placeholder="Purchase ₹"
+                          className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-white dark:bg-[#15181C] px-3 font-mono text-sm text-[#111418] dark:text-white"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          max={99999}
+                          value={activeDraft.unitPrice}
+                          onChange={(e) =>
+                            setActiveDraft((d) =>
+                              d ? { ...d, unitPrice: Math.max(1, Number(e.target.value) || 1) } : d
+                            )
+                          }
+                          aria-label="Selling MRP in Rupees"
+                          placeholder="MRP ₹"
                           className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] dark:border-[#2A303B] bg-white dark:bg-[#15181C] px-3 font-mono text-sm text-[#111418] dark:text-white"
                         />
                       </div>
                     </div>
+
+                    {(() => {
+                      const matchedExisting = activeDraft.matchedItemId
+                        ? activeItems.find((i) => i.id === activeDraft.matchedItemId)
+                        : undefined;
+                      if (!matchedExisting) return null;
+                      const prevCost = effectiveCostPrice(matchedExisting);
+                      if (activeDraft.costPrice <= prevCost) return null;
+                      const diff = +(activeDraft.costPrice - prevCost).toFixed(2);
+                      const pct = Math.round((diff / prevCost) * 100);
+                      return (
+                        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F04452]/40 bg-[#F04452]/10 px-3 py-2 text-xs">
+                          <div className="flex items-center gap-2 font-semibold text-[#F04452]">
+                            <TrendingUp className="h-4 w-4 shrink-0" />
+                            <span>
+                              {language === 'hi'
+                                ? `खरीद कीमत बढ़ी! ₹${prevCost} → ₹${activeDraft.costPrice} (+₹${diff} / +${pct}%)`
+                                : `Purchase Price Hike! ₹${prevCost} → ₹${activeDraft.costPrice} (+₹${diff} / +${pct}%)`}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveDraft((d) =>
+                                d
+                                  ? { ...d, unitPrice: Math.ceil(matchedExisting.unitPrice + diff) }
+                                  : d
+                              )
+                            }
+                            className="rounded-md bg-[#F04452] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
+                          >
+                            {language === 'hi' ? `MRP +₹${diff} करें` : `Match MRP +₹${diff}`}
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     <div>
                       <label className="block text-xs font-semibold text-[#475569] dark:text-[#A9B2C0] mb-1">

@@ -14,7 +14,12 @@ import {
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { ItemCategory, PurchaseOrderItem, VALID_CATEGORIES } from '../types/shop';
-import { buildWhatsAppUrl, effectiveCostPrice } from '../lib/analytics';
+import {
+  buildSupplierReorderWhatsAppMessage,
+  buildWhatsAppUrl,
+  effectiveCostPrice,
+  findBestSupplierForItem,
+} from '../lib/analytics';
 import { AnimatedCounter, MagneticButton, TiltCard } from './MotionPrimitives';
 
 export const SupplierHubView: React.FC = () => {
@@ -23,11 +28,14 @@ export const SupplierHubView: React.FC = () => {
     purchaseOrders,
     forecasts,
     items,
+    profile,
     language,
     addSupplier,
     createPurchaseOrder,
     receivePurchaseOrder,
   } = useShop();
+
+  const shopName = profile?.shopName || 'Dukaan Dost Kirana';
 
   const [showAddSupplier, setShowAddSupplier] = useState(false);
   const [name, setName] = useState('');
@@ -185,12 +193,38 @@ export const SupplierHubView: React.FC = () => {
             </p>
           </div>
           {suppliers.length > 0 && suggestedReorders.length > 0 && (
-            <MagneticButton
-              onClick={() => handleQuickCreatePO(suppliers[0].id)}
-              className="rounded-xl bg-[#0097B2]/15 border border-[#0097B2]/35 px-3.5 py-2 text-xs font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:bg-[#0097B2]/25 cursor-pointer"
-            >
-              + Generate Reorder PO
-            </MagneticButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={buildWhatsAppUrl(
+                  suppliers[0].phone,
+                  buildSupplierReorderWhatsAppMessage({
+                    supplierName: suppliers[0].name,
+                    shopName,
+                    language,
+                    lines: suggestedReorders.slice(0, 8).map((f) => ({
+                      name: f.item.name,
+                      currentQty: f.item.quantity,
+                      orderQty: Math.max(5, f.recommendedReorderQty),
+                      unit: f.item.unit,
+                    })),
+                  })
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1DD3B0] px-3.5 py-2 text-xs font-bold text-[#0D0F10] hover:bg-[#17BE9E] transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>
+                  {language === 'hi' ? 'WhatsApp पर पूरी लिस्ट भेजें' : 'WhatsApp Full Order List'}
+                </span>
+              </a>
+              <MagneticButton
+                onClick={() => handleQuickCreatePO(suppliers[0].id)}
+                className="rounded-xl bg-[#0097B2]/15 border border-[#0097B2]/35 px-3.5 py-2 text-xs font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:bg-[#0097B2]/25 cursor-pointer"
+              >
+                + Generate Reorder PO
+              </MagneticButton>
+            </div>
           )}
         </div>
 
@@ -198,31 +232,74 @@ export const SupplierHubView: React.FC = () => {
           <p className="py-6 text-center text-xs text-slate-500">All items have healthy stock cover!</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {suggestedReorders.slice(0, 6).map((f) => (
-              <div
-                key={f.item.id}
-                className="rounded-xl border border-slate-100 dark:border-[#22272E] bg-slate-50/80 dark:bg-[#111417] p-3.5 space-y-1.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{f.item.name}</span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                      f.priority === 'critical'
-                        ? 'bg-[#F04452]/15 text-[#F04452]'
-                        : 'bg-[#E9C846]/15 text-[#B59214] dark:text-[#E9C846]'
-                    }`}
-                  >
-                    {f.daysUntilStockOut}d left
-                  </span>
+            {suggestedReorders.slice(0, 6).map((f) => {
+              const matchedSupplier = findBestSupplierForItem(f.item, suppliers);
+              const orderQty = Math.max(5, f.recommendedReorderQty);
+              const waMsg = buildSupplierReorderWhatsAppMessage({
+                supplierName: matchedSupplier?.name || 'Supplier',
+                shopName,
+                language,
+                lines: [
+                  {
+                    name: f.item.name,
+                    currentQty: f.item.quantity,
+                    orderQty,
+                    unit: f.item.unit,
+                  },
+                ],
+              });
+              return (
+                <div
+                  key={f.item.id}
+                  className="rounded-xl border border-slate-100 dark:border-[#22272E] bg-slate-50/80 dark:bg-[#111417] p-3.5 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{f.item.name}</span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                          f.priority === 'critical'
+                            ? 'bg-[#F04452]/15 text-[#F04452]'
+                            : 'bg-[#E9C846]/15 text-[#B59214] dark:text-[#E9C846]'
+                        }`}
+                      >
+                        {f.daysUntilStockOut}d left
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-[#8E98A4]">
+                      {language === 'hi' ? 'बचा:' : 'Left:'}{' '}
+                      <strong className="font-mono text-slate-800 dark:text-[#D5DBE3]">
+                        {f.item.quantity} {f.item.unit}
+                      </strong>
+                      {' · '}
+                      {language === 'hi' ? 'चाहिए:' : 'Need:'}{' '}
+                      <strong className="font-mono text-slate-900 dark:text-white">
+                        {orderQty} {f.item.unit}
+                      </strong>{' '}
+                      (₹{f.estimatedReorderCost.toLocaleString('en-IN')})
+                    </p>
+                    <p className="text-[10px] text-[#0097B2] dark:text-[#1DD3B0]">
+                      {language === 'hi' ? f.seasonalLabelHi : f.seasonalLabelEn}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-[#1E232A]">
+                    <span className="text-[10px] text-slate-500 dark:text-[#7E8792] truncate">
+                      {matchedSupplier?.name || (language === 'hi' ? 'सप्लायर चुनें' : 'Any supplier')}
+                    </span>
+                    <a
+                      href={buildWhatsAppUrl(matchedSupplier?.phone, waMsg)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#1DD3B0]/15 border border-[#1DD3B0]/40 px-2.5 py-1 text-[11px] font-bold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="h-3 w-3" />
+                      <span>{language === 'hi' ? 'WhatsApp ऑर्डर' : 'WhatsApp Order'}</span>
+                    </a>
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-[#8E98A4]">
-                  Order <strong className="text-slate-900 dark:text-white">{f.recommendedReorderQty} {f.item.unit}</strong> · Est. ₹{f.estimatedReorderCost.toLocaleString('en-IN')}
-                </p>
-                <p className="text-[10px] text-[#0097B2] dark:text-[#1DD3B0]">
-                  {language === 'hi' ? f.seasonalLabelHi : f.seasonalLabelEn}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -234,54 +311,76 @@ export const SupplierHubView: React.FC = () => {
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
             {language === 'hi' ? 'सप्लायर डायरेक्टरी' : 'Supplier Database'}
           </h2>
-          {suppliers.map((sup) => (
-            <div
-              key={sup.id}
-              className="rounded-2xl border border-slate-200 dark:border-[#24292E] bg-white dark:bg-[#15181C] p-4 space-y-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">{sup.name}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-[#8E98A4]">
-                    {sup.city} · Lead time {sup.leadTimeDays}d
-                  </p>
+          {suppliers.map((sup) => {
+            const supReorders = suggestedReorders.filter(
+              (f) => f.item.supplierId === sup.id || sup.categories.includes(f.item.category)
+            );
+            const fallbackReorders = supReorders.length > 0 ? supReorders : suggestedReorders.slice(0, 4);
+            const waOrderText =
+              fallbackReorders.length > 0
+                ? buildSupplierReorderWhatsAppMessage({
+                    supplierName: sup.name,
+                    shopName,
+                    language,
+                    lines: fallbackReorders.slice(0, 6).map((f) => ({
+                      name: f.item.name,
+                      currentQty: f.item.quantity,
+                      orderQty: Math.max(5, f.recommendedReorderQty),
+                      unit: f.item.unit,
+                    })),
+                  })
+                : `Namaste ${sup.name}, please share today's wholesale rate & delivery slot for ${shopName}.`;
+
+            return (
+              <div
+                key={sup.id}
+                className="rounded-2xl border border-slate-200 dark:border-[#24292E] bg-white dark:bg-[#15181C] p-4 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">{sup.name}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-[#8E98A4]">
+                      {sup.city} · Lead time {sup.leadTimeDays}d
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#E9C846]/15 px-2 py-0.5 text-[11px] font-bold text-[#B59214] dark:text-[#E9C846]">
+                    <Star className="h-3 w-3 fill-current" />
+                    {sup.rating}
+                  </span>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-lg bg-[#E9C846]/15 px-2 py-0.5 text-[11px] font-bold text-[#B59214] dark:text-[#E9C846]">
-                  <Star className="h-3 w-3 fill-current" />
-                  {sup.rating}
-                </span>
-              </div>
-              {sup.notes && <p className="text-xs text-slate-500 dark:text-[#7E8792]">{sup.notes}</p>}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleQuickCreatePO(sup.id)}
-                  className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#00829A] cursor-pointer"
-                >
-                  Create Reorder PO
-                </button>
-                {sup.phone && (
+                {sup.notes && <p className="text-xs text-slate-500 dark:text-[#7E8792]">{sup.notes}</p>}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleQuickCreatePO(sup.id)}
+                    className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#00829A] cursor-pointer"
+                  >
+                    Create Reorder PO
+                  </button>
                   <a
-                    href={buildWhatsAppUrl(
-                      sup.phone,
-                      `Namaste ${sup.name}, please confirm today's wholesale rate & delivery slot for our reorder.`
-                    )}
+                    href={buildWhatsAppUrl(sup.phone, waOrderText)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#2B3138] px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-[#D5DBE3] hover:border-[#1DD3B0]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#1DD3B0]/50 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-[11px] font-bold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors"
                   >
-                    <MessageCircle className="h-3 w-3 text-[#1DD3B0]" />
-                    WhatsApp
+                    <MessageCircle className="h-3 w-3" />
+                    <span>
+                      {fallbackReorders.length > 0
+                        ? language === 'hi'
+                          ? `WhatsApp ऑर्डर (${fallbackReorders.length})`
+                          : `WhatsApp Order (${fallbackReorders.length})`
+                        : 'WhatsApp'}
+                    </span>
                   </a>
-                )}
-                {sup.phone && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                    <Phone className="h-3 w-3" /> {sup.phone}
-                  </span>
-                )}
+                  {sup.phone && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                      <Phone className="h-3 w-3" /> {sup.phone}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Purchase Orders + Price History */}
@@ -291,7 +390,23 @@ export const SupplierHubView: React.FC = () => {
               {language === 'hi' ? 'परचेज़ ऑर्डर (PO)' : 'Purchase Orders'}
             </h2>
             <div className="space-y-3">
-              {purchaseOrders.map((po) => (
+              {purchaseOrders.map((po) => {
+                const poSupplier = suppliers.find((s) => s.id === po.supplierId);
+                const poWaMessage = buildSupplierReorderWhatsAppMessage({
+                  supplierName: po.supplierName,
+                  shopName,
+                  language,
+                  lines: po.items.map((li) => {
+                    const matched = items.find((i) => i.id === li.itemId || i.name === li.itemName);
+                    return {
+                      name: li.itemName,
+                      currentQty: matched?.quantity ?? 0,
+                      orderQty: li.quantity,
+                      unit: li.unit,
+                    };
+                  }),
+                });
+                return (
                 <div
                   key={po.id}
                   className="rounded-xl border border-slate-100 dark:border-[#22272E] bg-slate-50/70 dark:bg-[#111417] p-4 space-y-2"
@@ -309,14 +424,25 @@ export const SupplierHubView: React.FC = () => {
                         Received {po.receivedDateIso || ''}
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => receivePurchaseOrder(po.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#1DD3B0] px-3 py-1.5 text-[11px] font-bold text-[#0D0F10] hover:opacity-90 cursor-pointer"
-                      >
-                        <PackageCheck className="h-3.5 w-3.5" />
-                        Mark Received & Restock
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <a
+                          href={buildWhatsAppUrl(poSupplier?.phone, poWaMessage)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#1DD3B0]/50 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-[11px] font-bold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors whitespace-nowrap"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>{language === 'hi' ? 'WhatsApp भेजें' : 'Send on WhatsApp'}</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => receivePurchaseOrder(po.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1DD3B0] px-3 py-1.5 text-[11px] font-bold text-[#0D0F10] hover:opacity-90 cursor-pointer"
+                        >
+                          <PackageCheck className="h-3.5 w-3.5" />
+                          Mark Received & Restock
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -330,7 +456,8 @@ export const SupplierHubView: React.FC = () => {
                     ))}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
