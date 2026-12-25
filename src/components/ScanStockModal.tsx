@@ -24,6 +24,11 @@ import {
   lookupShelfLife,
 } from '../data/shelfLife';
 import { defaultGstRate, effectiveCostPrice } from '../lib/analytics';
+import {
+  decodeBarcodeFromDataUrl,
+  LiveBarcodeScannerHandle,
+  startLiveBarcodeScanner,
+} from '../lib/barcodeScanner';
 import { InventoryItem, ItemCategory, normalizeCategory } from '../types/shop';
 import { ProductBadge } from './ProductBadge';
 import { MagneticButton } from './MotionPrimitives';
@@ -305,7 +310,7 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
     setQueue([]);
   }, [open, initialBarcode, buildDraftFromBarcode]);
 
-  // Camera + native BarcodeDetector loop when modal is open in camera mode
+  // Cross-browser live camera barcode scanner (native BarcodeDetector + ZXing fallback)
   useEffect(() => {
     if (!open || mode !== 'camera') {
       if (streamRef.current) {
@@ -317,84 +322,56 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
     }
 
     let cancelled = false;
-    let rafId = 0;
+    let handle: LiveBarcodeScannerHandle | null = null;
 
     const startCamera = async () => {
       setCameraStatus(
-        language === 'hi' ? 'कैमरा शुरू हो रहा है…' : 'Starting rear camera…'
+        language === 'hi' ? 'कैमरा शुरू हो रहा है…' : 'Starting camera scanner…'
       );
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          setCameraReady(false);
-          setCameraStatus(
-            language === 'hi'
-              ? 'इस ब्राउज़र में लाइव कैमरा उपलब्ध नहीं है — नीचे बारकोड स्कैनर/टाइप या फोटो अपलोड उपयोग करें।'
-              : 'Live camera unavailable here — use a USB/Bluetooth scanner, quick barcode tap, or Pack Photo Scan.'
-          );
-          return;
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        if (!videoRef.current) return;
+        const scanner = await startLiveBarcodeScanner({
+          videoEl: videoRef.current,
+          cooldownMs: 1800,
+          intervalMs: 160,
+          onReady: () => {
+            if (cancelled) return;
+            setCameraReady(true);
+            setCameraStatus(
+              language === 'hi'
+                ? 'लाइव स्कैनर चालू — बारकोड को कैमरे के सामने रखें'
+                : 'Live scanner active — hold barcode steady inside the frame'
+            );
+          },
+          onDetected: (code) => {
+            if (cancelled) return;
+            handleDetectedBarcode(code);
+          },
         });
+
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          scanner.stop();
           return;
         }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-          setCameraReady(true);
-        }
-
-        const BarcodeDetectorCtor = (
-          window as unknown as {
-            BarcodeDetector?: new (opts?: { formats: string[] }) => {
-              detect: (el: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
-            };
-          }
-        ).BarcodeDetector;
-
-        if (!BarcodeDetectorCtor) {
+        handle = scanner;
+        streamRef.current = scanner.stream;
+      } catch (err) {
+        if (cancelled) return;
+        setCameraReady(false);
+        const msg = err instanceof Error ? err.message : '';
+        if (msg === 'CAMERA_UNAVAILABLE') {
           setCameraStatus(
             language === 'hi'
-              ? 'कैमरा तैयार है — पैकेट दिखाएं और "फ्रेम AI से स्कैन करें" दबाएं।'
-              : 'Camera live — point at product or barcode and tap "Snap & AI Read Frame".'
+              ? 'इस ब्राउज़र में लाइव कैमरा उपलब्ध नहीं है — नीचे बारकोड टाइप करें या फोटो अपलोड करें।'
+              : 'Camera unavailable in this browser — enter barcode manually or upload a photo.'
           );
-          return;
+        } else {
+          setCameraStatus(
+            language === 'hi'
+              ? 'कैमरा अनुमति नहीं मिली — कृपया ब्राउज़र में कैमरा अनुमति दें या फोटो अपलोड करें।'
+              : 'Camera permission blocked — allow camera access in browser or use Photo Scan.'
+          );
         }
-
-        const detector = new BarcodeDetectorCtor({
-          formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'],
-        });
-        setCameraStatus(
-          language === 'hi'
-            ? 'लाइव बारकोड स्कैनर सक्रिय — पैकेट का बारकोड सामने लाएं'
-            : 'Live barcode scanner active — align EAN/UPC barcode inside frame'
-        );
-
-        const scanLoop = async () => {
-          if (cancelled || !videoRef.current) return;
-          try {
-            if (videoRef.current.readyState >= 2) {
-              const detected = await detector.detect(videoRef.current);
-              if (detected.length > 0 && detected[0].rawValue) {
-                handleDetectedBarcode(detected[0].rawValue);
-              }
-            }
-          } catch {
-            // Keep scanning smoothly
-          }
-          rafId = requestAnimationFrame(scanLoop);
-        };
-        rafId = requestAnimationFrame(scanLoop);
-      } catch {
-        setCameraReady(false);
-        setCameraStatus(
-          language === 'hi'
-            ? 'कैमरा अनुमति नहीं मिली — नीचे किसी प्रोडक्ट बारकोड पर टैप करें या फोटो अपलोड करें।'
-            : 'Camera permission blocked — tap a quick barcode below, enter manually, or switch to Photo Scan.'
-        );
       }
     };
 
@@ -402,7 +379,7 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
+      handle?.stop();
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
@@ -513,9 +490,19 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
       const base64 = result.split(',')[1] || '';
+      if (!result) return;
+
+      // Try instant local barcode decoding first (works offline too!)
+      const localBarcode = await decodeBarcodeFromDataUrl(result);
+      if (localBarcode) {
+        const alreadyStocked = activeItems.find((it) => it.barcode === localBarcode);
+        handleDetectedBarcode(localBarcode);
+        if (alreadyStocked) return;
+      }
+
       if (base64.length > 32) {
         void scanImageWithAI(base64, file.type);
       }
@@ -738,6 +725,7 @@ export const ScanStockModal: React.FC<ScanStockModalProps> = ({
                   <div className="relative aspect-[16/9] max-h-56 w-full overflow-hidden rounded-xl border border-[#262B33] bg-[#0D0F10]">
                     <video
                       ref={videoRef}
+                      autoPlay
                       muted
                       playsInline
                       className="h-full w-full object-cover"

@@ -225,10 +225,21 @@ const ShopContext = createContext<ShopContextValue | null>(null);
 
 function extractTimestampMs(ts: unknown): number {
   if (!ts) return 0;
-  if (typeof ts === 'number') return ts;
-  if (typeof ts === 'object' && ts !== null && 'toMillis' in ts) {
-    const fn = (ts as { toMillis?: () => number }).toMillis;
-    if (typeof fn === 'function') return fn();
+  if (typeof ts === 'number') return Number.isFinite(ts) ? ts : 0;
+  if (ts instanceof Date) return ts.getTime();
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof ts === 'object') {
+    const maybe = ts as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof maybe.toMillis === 'function') {
+      return maybe.toMillis();
+    }
+    if (typeof maybe.seconds === 'number') {
+      const nanos = typeof maybe.nanoseconds === 'number' ? maybe.nanoseconds : 0;
+      return maybe.seconds * 1000 + Math.floor(nanos / 1_000_000);
+    }
   }
   return 0;
 }

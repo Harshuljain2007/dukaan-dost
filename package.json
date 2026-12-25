@@ -16,6 +16,8 @@
     "@google/genai": "^3.9.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.21.3",
     "dotenv": "^17.2.3",
     "eslint": "^10.16.0",
     "express": "^4.21.2",

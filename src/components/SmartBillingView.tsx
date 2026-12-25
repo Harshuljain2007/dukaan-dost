@@ -31,6 +31,7 @@ import {
   getNormalizedBatches,
 } from '../lib/analytics';
 import { formatShortDate } from '../data/shelfLife';
+import { LiveBarcodeScannerHandle, startLiveBarcodeScanner } from '../lib/barcodeScanner';
 import { ProductBadge } from './ProductBadge';
 import { AnimatedCounter, MagneticButton, TiltCard } from './MotionPrimitives';
 
@@ -69,6 +70,7 @@ export const SmartBillingView: React.FC = () => {
   const [aiReadingFrame, setAiReadingFrame] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const lookupRef = useRef<(rawCode: string) => void>(() => {});
 
   const activeItems = useMemo(
     () => items.filter((it) => it.status === 'active' && it.quantity > 0),
@@ -166,6 +168,7 @@ export const SmartBillingView: React.FC = () => {
       showToast(language === 'hi' ? `बारकोड ${code} स्टॉक में नहीं मिला।` : `Barcode ${code} not found in stock.`);
     }
   };
+  lookupRef.current = handleBarcodeLookup;
 
   const handleSnapPosFrame = async () => {
     if (!videoRef.current || videoRef.current.readyState < 2 || aiReadingFrame) return;
@@ -214,7 +217,7 @@ export const SmartBillingView: React.FC = () => {
     }
   };
 
-  // Camera BarcodeDetector loop
+  // Cross-browser live camera barcode scanner (native BarcodeDetector + ZXing fallback)
   useEffect(() => {
     if (!scannerOpen) {
       if (streamRef.current) {
@@ -225,65 +228,54 @@ export const SmartBillingView: React.FC = () => {
     }
 
     let cancelled = false;
-    let rafId = 0;
+    let handle: LiveBarcodeScannerHandle | null = null;
 
     const startCamera = async () => {
+      setScannerStatus(language === 'hi' ? 'कैमरा शुरू हो रहा है…' : 'Starting camera scanner…');
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
+        if (!videoRef.current) return;
+        const scanner = await startLiveBarcodeScanner({
+          videoEl: videoRef.current,
+          cooldownMs: 1500,
+          intervalMs: 160,
+          stopOnFirstScan: true,
+          onReady: () => {
+            if (cancelled) return;
+            setScannerStatus(
+              language === 'hi'
+                ? 'बारकोड को कैमरे के सामने रखें…'
+                : 'Point camera steadily at product barcode…'
+            );
+          },
+          onDetected: (code) => {
+            if (cancelled) return;
+            lookupRef.current(code);
+            setScannerOpen(false);
+          },
+        });
+
+        if (cancelled) {
+          scanner.stop();
+          return;
+        }
+        handle = scanner;
+        streamRef.current = scanner.stream;
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : '';
+        if (msg === 'CAMERA_UNAVAILABLE') {
           setScannerStatus(
             language === 'hi'
               ? 'कैमरा उपलब्ध नहीं है — नीचे बारकोड चुनें या टाइप करें।'
               : 'Camera unavailable in this browser — tap a quick barcode below or enter manually.'
           );
-          return;
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
-
-        const BarcodeDetectorCtor = (window as unknown as { BarcodeDetector?: new (opts?: { formats: string[] }) => { detect: (el: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector;
-        if (!BarcodeDetectorCtor) {
+        } else {
           setScannerStatus(
             language === 'hi'
-              ? 'लाइव कैमरा चालू है (ऑटो-डिटेक्टर उपलब्ध नहीं, नीचे त्वरित बारकोड टैप करें)।'
-              : 'Camera active (native BarcodeDetector unsupported here — use manual or quick-test buttons below).'
+              ? 'कैमरा अनुमति नहीं मिली — कृपया ब्राउज़र में कैमरा अनुमति दें।'
+              : 'Camera permission blocked — allow camera access or tap a product barcode below.'
           );
-          return;
         }
-
-        const detector = new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8', 'code_128', 'upc_a'] });
-        setScannerStatus(language === 'hi' ? 'बारकोड को कैमरे के सामने रखें…' : 'Point camera at product barcode…');
-
-        const scanFrame = async () => {
-          if (cancelled || !videoRef.current) return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes.length > 0 && codes[0].rawValue) {
-              handleBarcodeLookup(codes[0].rawValue);
-              setScannerOpen(false);
-              return;
-            }
-          } catch {
-            // Keep scanning
-          }
-          rafId = requestAnimationFrame(scanFrame);
-        };
-        rafId = requestAnimationFrame(scanFrame);
-      } catch {
-        setScannerStatus(
-          language === 'hi'
-            ? 'कैमरा अनुमति नहीं मिली — नीचे किसी आइटम का बारकोड चुनें।'
-            : 'Camera permission unavailable — tap any product barcode below to simulate instant scan.'
-        );
       }
     };
 
@@ -291,13 +283,13 @@ export const SmartBillingView: React.FC = () => {
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
+      handle?.stop();
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
       }
     };
-  }, [scannerOpen]);
+  }, [scannerOpen, language]);
 
   // Live GST Calculation (Indian MRP GST-inclusive breakdown)
   const totals = useMemo(() => {
@@ -914,7 +906,7 @@ export const SmartBillingView: React.FC = () => {
             </div>
 
             <div className="relative aspect-video overflow-hidden rounded-xl bg-[#0D0F10] border border-[#24292E]">
-              <video ref={videoRef} muted playsInline className="h-full w-full object-cover" />
+              <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
               <div className="pointer-events-none absolute inset-6 border-2 border-dashed border-[#1DD3B0]/70 rounded-lg" />
               <button
                 type="button"
