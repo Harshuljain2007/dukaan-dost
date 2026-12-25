@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Globe,
   Home,
+  LayoutGrid,
   LogIn,
   LogOut,
   Menu,
@@ -15,7 +16,6 @@ import {
   Moon,
   Package,
   Receipt,
-  Settings,
   Sun,
   Truck,
   Users,
@@ -24,6 +24,7 @@ import {
 import { ActiveTab, useShop } from '../context/ShopContext';
 import { t } from '../data/translations';
 import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
+import { PWAInstallButton } from './PWAControls';
 
 export const Navbar: React.FC = () => {
   const {
@@ -52,7 +53,7 @@ export const Navbar: React.FC = () => {
   const copy = t(language);
   const urgentCount = dailyActions.filter((a) => a.urgency === 'urgent').length;
 
-  const navItems: {
+  const primaryNavItems: {
     id: ActiveTab;
     label: string;
     tooltip: string;
@@ -61,61 +62,72 @@ export const Navbar: React.FC = () => {
   }[] = [
     {
       id: 'plan',
-      label: language === 'hi' ? 'डैशबोर्ड' : 'Dashboard',
-      tooltip: language === 'hi' ? 'स्टॉक ट्रैकिंग डैशबोर्ड' : 'Daily Action & Tracking Dashboard',
-      icon: BarChart2,
+      label: language === 'hi' ? 'होम' : 'Home',
+      tooltip: language === 'hi' ? 'आज की दुकान एक नज़र में' : "Today's shop at a glance",
+      icon: Home,
       badge: urgentCount > 0 ? urgentCount : undefined,
     },
     {
       id: 'billing',
-      label: language === 'hi' ? 'POS बिल' : 'POS Bill',
-      tooltip: language === 'hi' ? 'स्मार्ट GST POS बिलिंग व बारकोड' : 'Smart POS Billing & Barcode Scanner',
+      label: language === 'hi' ? 'बिल' : 'Bill',
+      tooltip: language === 'hi' ? 'जल्दी बिल बनाएं और स्कैन करें' : 'Quick bill & barcode scan',
       icon: Receipt,
-    },
-    {
-      id: 'chat',
-      label: language === 'hi' ? 'वॉइस AI' : 'Voice AI',
-      tooltip: language === 'hi' ? 'हिंदी वॉइस असिस्टेंट व बिल स्कैनर' : 'AI Voice Assistant & Bill OCR',
-      icon: Mic,
     },
     {
       id: 'stock',
       label: language === 'hi' ? 'स्टॉक' : 'Stock',
-      tooltip: language === 'hi' ? 'FEFO बैच व एक्सपायरी रजिस्टर' : 'Stock Ledger & FEFO Expiry Tiers',
+      tooltip: language === 'hi' ? 'आपका सामान और एक्सपायरी' : 'Your items & expiry dates',
       icon: Package,
-    },
-    {
-      id: 'advisor',
-      label: language === 'hi' ? 'AI सलाह' : 'Advisor',
-      tooltip: language === 'hi' ? 'AI बिज़नेस एडवाइज़र, फोरकास्ट व ऑडिट' : 'AI Advisor, Forecasting & Anomalies',
-      icon: Bot,
-      badge: anomalies.length > 0 ? anomalies.length : undefined,
     },
     {
       id: 'crm',
       label: language === 'hi' ? 'उधार' : 'Udhaar',
-      tooltip: language === 'hi' ? 'उधार खाता, WhatsApp रिमाइंडर व लॉयल्टी' : 'Udhaar Ledger & Customer CRM',
+      tooltip: language === 'hi' ? 'ग्राहक उधार और रिमाइंडर' : 'Customer credit & reminders',
       icon: Users,
     },
     {
+      id: 'chat',
+      label: language === 'hi' ? 'वॉइस' : 'Voice',
+      tooltip: language === 'hi' ? 'बोलकर या बिल फोटो से जोड़ें' : 'Speak or snap a bill to add',
+      icon: Mic,
+    },
+  ];
+
+  const extraNavItems: {
+    id: ActiveTab;
+    label: string;
+    desc: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    {
       id: 'suppliers',
-      label: language === 'hi' ? 'सप्लायर' : 'Suppliers',
-      tooltip: language === 'hi' ? 'सप्लायर व परचेज़ ऑर्डर हब' : 'Supplier Intelligence & Purchase Orders',
+      label: language === 'hi' ? 'सप्लायर ऑर्डर' : 'Suppliers & Orders',
+      desc: language === 'hi' ? 'WhatsApp पर कम स्टॉक ऑर्डर भेजें' : 'Order low-stock items on WhatsApp',
       icon: Truck,
     },
     {
+      id: 'advisor',
+      label: language === 'hi' ? 'स्मार्ट सलाह' : 'Smart Advice',
+      desc: language === 'hi' ? 'मुनाफा, बिक्री सुझाव और स्टॉक जांच' : 'Sales tips, profit & stock checks',
+      icon: Bot,
+      badge: anomalies.length > 0 ? anomalies.length : undefined,
+    },
+    {
       id: 'simulator',
-      label: language === 'hi' ? 'सिमुलेटर' : 'Simulator',
-      tooltip: language === 'hi' ? 'शॉप व्हाट-इफ़ प्रॉफिट सिमुलेटर' : 'What-If Profit & Discount Simulator',
+      label: language === 'hi' ? 'प्रॉफिट टेस्ट' : 'Profit Test',
+      desc: language === 'hi' ? 'छूट या कीमत बदलने से पहले अंदाज़ा देखें' : 'Preview discount or price changes',
       icon: FlaskConical,
     },
     {
       id: 'overview',
-      label: language === 'hi' ? 'परिचय' : 'Overview',
-      tooltip: language === 'hi' ? 'ऐप ओवरव्यू' : 'Platform Overview',
-      icon: Home,
+      label: language === 'hi' ? 'ऐप जानकारी' : 'About App',
+      desc: language === 'hi' ? 'दुकान दोस्त का परिचय' : 'Overview of Dukaan Dost',
+      icon: BarChart2,
     },
   ];
+
+  const isExtraActive = extraNavItems.some((item) => item.id === activeTab);
 
   const handleOpenEditShop = () => {
     setShopNameDraft(profile?.shopName || '');
@@ -131,135 +143,112 @@ export const Navbar: React.FC = () => {
 
   return (
     <>
-      {/* Desktop Left Slim 84px Icon-Rail Sidebar */}
-      <aside
-        aria-label="Primary sidebar navigation"
-        className="hidden md:flex fixed inset-y-0 left-0 z-30 w-[84px] flex-col items-center justify-between bg-white dark:bg-[#14171A] border-r border-[#E2E8F0] dark:border-[#1E2227] py-4 select-none"
+      {/* Desktop Clean Top Navigation Bar (No Sidebar) */}
+      <header
+        aria-label="Primary top navigation"
+        className="hidden md:block sticky top-0 z-30 bg-white/95 dark:bg-[#14171A]/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-[#1E2227] select-none"
       >
-        <div className="flex flex-col items-center gap-3 w-full px-2 min-h-0 flex-1 overflow-y-auto no-scrollbar">
-          {/* Top Brand Lockup */}
-          <AnimatedTooltip label={copy.brand} side="right">
-            <button
-              type="button"
-              onClick={() => setActiveTab('plan')}
-              aria-label="Go to Inventory Tracking"
-              className="group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#111418] dark:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#1E2228] transition-colors cursor-pointer"
-            >
-              <span className="font-display text-lg font-extrabold tracking-tight">DD</span>
-              <span className="absolute top-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-[#0097B2] text-[10px] font-bold leading-none text-white transition-transform duration-200 group-hover:scale-115 group-hover:rotate-90">
-                +
-              </span>
-            </button>
-          </AnimatedTooltip>
+        <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-4 px-6 lg:px-8">
+          {/* Brand Lockup */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('plan')}
+            className="group flex shrink-0 items-center gap-2.5 text-[#111418] dark:text-white cursor-pointer"
+          >
+            <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#0097B2] font-display text-sm font-extrabold text-white shadow-sm">
+              DD
+            </span>
+            <span className="font-display text-base font-bold tracking-tight whitespace-nowrap">
+              {copy.brand}
+            </span>
+          </button>
 
-          {/* Vertical Icon + Micro-Label Stack */}
-          <nav className="flex flex-col items-center gap-1.5 w-full">
-            {navItems.map((item) => {
+          {/* Horizontal Primary Navigation */}
+          <nav className="flex items-center gap-1">
+            {primaryNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
-                <AnimatedTooltip key={item.id} label={item.tooltip} side="right">
+                <AnimatedTooltip key={item.id} label={item.tooltip} side="bottom">
                   <button
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className="group relative flex w-[68px] flex-col items-center gap-1 py-1 focus-visible:outline-none cursor-pointer"
+                    className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      isActive
+                        ? 'text-white'
+                        : 'text-[#475569] dark:text-[#9AA3B2] hover:text-[#111418] dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#1E2228]'
+                    }`}
                   >
-                    <div
-                      className={`relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                        isActive
-                          ? 'text-white'
-                          : 'text-[#64748B] dark:text-[#8E96A4] group-hover:text-[#111418] dark:group-hover:text-white group-hover:bg-[#F1F5F9] dark:group-hover:bg-[#1E2228]'
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.div
-                          layoutId="mediserve-rail-active"
-                          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                          className="absolute inset-0 rounded-xl bg-[#0097B2] shadow-lg shadow-[#0097B2]/35"
-                        />
-                      )}
-                      <motion.span
-                        whileHover={{ scale: 1.12, rotate: isActive ? 0 : -6 }}
-                        transition={{ type: 'spring', stiffness: 460, damping: 18 }}
-                        className="relative z-10 inline-flex"
-                      >
-                        <Icon className="h-[17px] w-[17px]" />
-                      </motion.span>
+                    {isActive && (
+                      <motion.div
+                        layoutId="top-nav-active"
+                        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                        className="absolute inset-0 rounded-xl bg-[#0097B2] shadow-sm shadow-[#0097B2]/30"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-2">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
                       {item.badge && item.badge > 0 && (
-                        <span className="absolute -top-1 -right-1 z-20 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F04452] px-1 font-mono text-[9px] font-bold text-white tabular-nums">
+                        <span
+                          className={`flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold tabular-nums ${
+                            isActive ? 'bg-white text-[#0097B2]' : 'bg-[#F04452] text-white'
+                          }`}
+                        >
                           {item.badge}
                         </span>
                       )}
-                    </div>
-                    <span
-                      className={`text-[9.5px] font-medium whitespace-nowrap transition-colors ${
-                        isActive
-                          ? 'text-[#0097B2] dark:text-white font-semibold'
-                          : 'text-[#64748B] dark:text-[#8E96A4] group-hover:text-[#111418] dark:group-hover:text-white'
-                      }`}
-                    >
-                      {item.label}
                     </span>
                   </button>
                 </AnimatedTooltip>
               );
             })}
 
-            {/* Settings Icon in Rail */}
-            <AnimatedTooltip
-              label={language === 'hi' ? 'दुकान सेटिंग्स' : 'Shop Settings & Date Sim'}
-              side="right"
-            >
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                className="group flex w-[68px] flex-col items-center gap-1 py-1 focus-visible:outline-none cursor-pointer"
-              >
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl text-[#64748B] dark:text-[#8E96A4] group-hover:text-[#111418] dark:group-hover:text-white group-hover:bg-[#F1F5F9] dark:group-hover:bg-[#1E2228] transition-colors">
-                  <Settings className="h-[17px] w-[17px] transition-transform duration-300 group-hover:rotate-45" />
-                </div>
-                <span className="text-[9.5px] font-medium text-[#64748B] dark:text-[#8E96A4] group-hover:text-[#111418] dark:group-hover:text-white whitespace-nowrap">
-                  {language === 'hi' ? 'सेटिंग्स' : 'Settings'}
-                </span>
-              </button>
-            </AnimatedTooltip>
-          </nav>
-        </div>
+            <div className="mx-1.5 h-5 w-px bg-[#E2E8F0] dark:bg-[#262B33]" />
 
-        {/* Bottom Auth Utility */}
-        <div className="flex flex-col items-center gap-1.5 w-full px-2 pt-2.5 border-t border-[#E2E8F0] dark:border-[#1E2227] shrink-0">
-          {user ? (
-            <AnimatedTooltip label={language === 'hi' ? 'लॉगआउट करें' : 'Sign out'} side="right">
-              <MagneticButton
-                strength={0.22}
-                onClick={logout}
-                className="group flex w-[68px] flex-col items-center gap-1 py-1 rounded-xl text-[#64748B] dark:text-[#8E96A4] hover:text-[#F04452] transition-colors cursor-pointer"
-              >
-                <LogOut className="h-[17px] w-[17px]" />
-                <span className="text-[9.5px] font-medium whitespace-nowrap">
-                  {language === 'hi' ? 'लॉगआउट' : 'Logout'}
-                </span>
-              </MagneticButton>
-            </AnimatedTooltip>
-          ) : (
-            <AnimatedTooltip
-              label={language === 'hi' ? 'Google से सिंक करें' : 'Sign in with Google'}
-              side="right"
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                isExtraActive || drawerOpen
+                  ? 'bg-[#0097B2]/15 text-[#0097B2] dark:text-[#1DD3B0]'
+                  : 'text-[#475569] dark:text-[#9AA3B2] hover:text-[#111418] dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#1E2228]'
+              }`}
             >
-              <MagneticButton
-                strength={0.22}
-                onClick={loginWithGoogle}
-                className="group flex w-[68px] flex-col items-center gap-1 py-1 rounded-xl text-[#0097B2] hover:bg-[#0097B2]/12 transition-colors cursor-pointer"
-              >
-                <LogIn className="h-[17px] w-[17px]" />
-                <span className="text-[9.5px] font-semibold whitespace-nowrap">
-                  {language === 'hi' ? 'साइन इन' : 'Sign in'}
+              <LayoutGrid className="h-4 w-4 shrink-0" />
+              <span>{language === 'hi' ? 'और' : 'More'}</span>
+              {anomalies.length > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F5B72F] px-1 font-mono text-[10px] font-bold text-[#111418] tabular-nums">
+                  {anomalies.length}
                 </span>
+              )}
+            </button>
+          </nav>
+
+          {/* Compact Auth Utility */}
+          <div className="flex items-center gap-2 shrink-0">
+            {user ? (
+              <MagneticButton
+                strength={0.18}
+                onClick={logout}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#262B33] px-3 py-2 text-xs font-semibold text-[#64748B] dark:text-[#9AA3B2] hover:border-[#F04452]/50 hover:text-[#F04452] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{language === 'hi' ? 'लॉगआउट' : 'Logout'}</span>
               </MagneticButton>
-            </AnimatedTooltip>
-          )}
+            ) : (
+              <MagneticButton
+                strength={0.18}
+                onClick={loginWithGoogle}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0097B2]/12 px-3 py-2 text-xs font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:bg-[#0097B2] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{language === 'hi' ? 'साइन इन' : 'Sign in'}</span>
+              </MagneticButton>
+            )}
+          </div>
         </div>
-      </aside>
+      </header>
 
       {/* Mobile Compact Top Header (<= 56px) */}
       <header className="md:hidden sticky top-0 z-30 flex h-14 items-center justify-between bg-white dark:bg-[#14171A] text-[#111418] dark:text-white px-4 border-b border-[#E2E8F0] dark:border-[#1E2227]">
@@ -310,7 +299,7 @@ export const Navbar: React.FC = () => {
           >
             <CalendarCheck2 className="h-5 w-5" />
             <span className="text-[10px] whitespace-nowrap">
-              {language === 'hi' ? 'डैशबोर्ड' : 'Home'}
+              {language === 'hi' ? 'होम' : 'Home'}
             </span>
           </button>
 
@@ -325,7 +314,7 @@ export const Navbar: React.FC = () => {
           >
             <Receipt className="h-5 w-5" />
             <span className="text-[10px] whitespace-nowrap">
-              {language === 'hi' ? 'POS' : 'POS'}
+              {language === 'hi' ? 'बिल' : 'Bill'}
             </span>
           </button>
 
@@ -363,14 +352,14 @@ export const Navbar: React.FC = () => {
             type="button"
             onClick={() => setDrawerOpen(true)}
             className={`flex flex-col items-center justify-center min-h-[44px] gap-1 transition-colors cursor-pointer ${
-              drawerOpen
+              drawerOpen || isExtraActive
                 ? 'text-[#0097B2] font-semibold'
                 : 'text-[#64748B] dark:text-[#8E96A4]'
             }`}
           >
-            <Menu className="h-5 w-5" />
+            <LayoutGrid className="h-5 w-5" />
             <span className="text-[10px] whitespace-nowrap">
-              {language === 'hi' ? 'मेनू' : 'More'}
+              {language === 'hi' ? 'और' : 'More'}
             </span>
           </button>
         </div>
@@ -401,7 +390,7 @@ export const Navbar: React.FC = () => {
               <div className="flex items-center justify-between pb-4 border-b border-[#E2E8F0] dark:border-[#23272E]">
                 <div>
                   <h2 className="font-display text-lg font-bold text-[#111418] dark:text-white">
-                    {language === 'hi' ? 'दुकान सेटिंग्स' : 'Shop Settings'}
+                    {language === 'hi' ? 'और टूल्स व सेटिंग्स' : 'More & Settings'}
                   </h2>
                   <p className="text-xs text-[#64748B] dark:text-[#8E96A4] mt-0.5">
                     {isDemoMode ? copy.demoSandbox : copy.cloudSynced}
@@ -437,7 +426,7 @@ export const Navbar: React.FC = () => {
                         )}
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold text-[#111418] dark:text-white truncate">
-                            {profile?.shopName || 'My Kirana Store'}
+                            {profile?.shopName || 'My Store'}
                           </p>
                           <p className="text-xs text-[#64748B] dark:text-[#8E96A4] truncate">
                             {user.email}
@@ -585,41 +574,13 @@ export const Navbar: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Demo Time-Travel Simulator */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-[#111418] dark:text-white">
-                      {language === 'hi' ? 'तारीख आगे बढ़ाएं (डेमो)' : 'Simulate Expiry Date'}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-[#0097B2] tabular-nums">
-                      {dayOffset === 0 ? 'Today' : `+${dayOffset} days`}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1B1F25] p-1">
-                    {[0, 2, 4, 7].map((offset) => (
-                      <button
-                        key={offset}
-                        type="button"
-                        onClick={() => setDayOffset(offset)}
-                        className={`py-2 text-xs font-semibold rounded-md transition-colors tabular-nums cursor-pointer ${
-                          dayOffset === offset
-                            ? 'bg-[#0097B2] text-white shadow-xs'
-                            : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
-                        }`}
-                      >
-                        {offset === 0 ? 'Today' : `+${offset}d`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Mobile All-Modules Switcher */}
+                {/* Mobile Quick Main Menu */}
                 <div className="md:hidden pt-3 border-t border-[#E2E8F0] dark:border-[#23272E] space-y-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-[#8E96A4]">
-                    {language === 'hi' ? 'सभी स्मार्ट मॉड्यूल' : 'All Smart Modules'}
+                    {language === 'hi' ? 'मुख्य मेनू' : 'Main Menu'}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
-                    {navItems.map((nav) => {
+                    {primaryNavItems.map((nav) => {
                       const Icon = nav.icon;
                       return (
                         <button
@@ -640,6 +601,98 @@ export const Navbar: React.FC = () => {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Extra Tools (Desktop + Mobile) */}
+                <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#23272E] space-y-2.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-[#8E96A4]">
+                    {language === 'hi' ? 'और टूल्स' : 'More Tools'}
+                  </p>
+                  <div className="space-y-2">
+                    {extraNavItems.map((nav) => {
+                      const Icon = nav.icon;
+                      const isActive = activeTab === nav.id;
+                      return (
+                        <button
+                          key={nav.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(nav.id);
+                            setDrawerOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-[#0097B2] bg-[#0097B2]/12 text-[#0097B2] dark:text-[#1DD3B0]'
+                              : 'border-[#E2E8F0] dark:border-[#262C34] bg-[#F8FAFC] dark:bg-[#1A1E24] text-[#111418] dark:text-[#E2E8F0] hover:border-[#0097B2]/60'
+                          }`}
+                        >
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                              isActive
+                                ? 'bg-[#0097B2] text-white'
+                                : 'bg-white dark:bg-[#14171A] text-[#0097B2] dark:text-[#1DD3B0]'
+                            }`}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-semibold truncate">{nav.label}</span>
+                              {nav.badge && nav.badge > 0 && (
+                                <span className="rounded-full bg-[#F5B72F] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#111418] tabular-nums">
+                                  {nav.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4] truncate">
+                              {nav.desc}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Install App Button (tucked neatly out of top bar) */}
+                <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#23272E] flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-[#111418] dark:text-white">
+                      {language === 'hi' ? 'फोन में इंस्टॉल करें' : 'Install App'}
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4]">
+                      {language === 'hi' ? 'ऑफ़लाइन भी चलेगा' : 'Works offline on phone & PC'}
+                    </p>
+                  </div>
+                  <PWAInstallButton />
+                </div>
+
+                {/* Demo Future Date Preview */}
+                <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#23272E] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+                      {language === 'hi' ? 'आने वाली तारीखें देखें (डेमो)' : 'Preview Future Dates (Demo)'}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-[#0097B2] tabular-nums">
+                      {dayOffset === 0 ? 'Today' : `+${dayOffset} days`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1B1F25] p-1">
+                    {[0, 2, 4, 7].map((offset) => (
+                      <button
+                        key={offset}
+                        type="button"
+                        onClick={() => setDayOffset(offset)}
+                        className={`py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums cursor-pointer ${
+                          dayOffset === offset
+                            ? 'bg-[#0097B2] text-white shadow-xs'
+                            : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
+                        }`}
+                      >
+                        {offset === 0 ? 'Today' : `+${offset}d`}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>

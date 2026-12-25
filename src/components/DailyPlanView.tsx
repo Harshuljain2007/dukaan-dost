@@ -4,14 +4,15 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Hourglass,
+  ChevronDown,
+  ChevronUp,
   MessageCircle,
   Mic,
   Minus,
-  Package,
   PackagePlus,
   PiggyBank,
   Plus,
+  Receipt,
   ScanBarcode,
   ShoppingBag,
   Tag,
@@ -66,8 +67,11 @@ export const DailyPlanView: React.FC = () => {
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [scanModalOpen, setScanModalOpen] = useState(false);
   const [logFilter, setLogFilter] = useState<'all' | 'sale' | 'purchase'>('all');
+  const [showDetails, setShowDetails] = useState(false);
+  const [showSavingsDetails, setShowSavingsDetails] = useState(false);
 
   const activeItems = useMemo(() => items.filter((it) => it.status === 'active'), [items]);
+  const detailsExpanded = showDetails || globalSearch.trim().length > 0 || statusFocus !== 'all';
 
   const filteredTransactions = useMemo(() => {
     if (logFilter === 'all') return transactions;
@@ -270,245 +274,659 @@ export const DailyPlanView: React.FC = () => {
     }
   };
 
+  const attentionCount = metrics.urgentCount + metrics.reorderCount + priceHikeAlerts.length;
+
   return (
     <div className="pb-24 md:pb-12">
       <WorkspaceToolbar
-        breadcrumb={language === 'hi' ? 'स्टॉक ट्रैकिंग' : 'Inventory Tracking'}
-        title={language === 'hi' ? 'स्टॉक ट्रैकिंग डैशबोर्ड' : 'Inventory Tracking'}
+        breadcrumb={language === 'hi' ? 'आपकी दुकान' : 'Your Shop'}
+        title={language === 'hi' ? 'आपकी दुकान' : 'Your Shop'}
         subtitle={
           language === 'hi'
-            ? 'इन-स्टॉक · रीस्टॉक · एक्सपायरी अलर्ट और आज की ₹ बिक्री'
-            : 'In-stock · Re-stock · Expiring · Daily ₹ ledger'
+            ? 'आज की बिक्री, कम स्टॉक और एक्सपायरी एक नज़र में'
+            : 'Daily sales, low stock & expiry at a glance'
         }
       />
 
       <div className="mx-auto max-w-[1380px] px-4 pt-5 sm:px-6 lg:px-8 space-y-5">
-        {/* ROW 1: 3 Bold Dark KPI Cards (Exact MediServe Top Strip) */}
+        {/* BLOCK 1: 3 Big Friendly Action Buttons */}
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <MagneticButton
+            type="button"
+            strength={0.08}
+            onClick={() => setActiveTab('billing')}
+            className="flex items-center gap-4 rounded-2xl bg-[#0097B2] px-5 py-4 text-left text-white shadow-sm hover:bg-[#00829A] transition-colors cursor-pointer"
+          >
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/18">
+              <Receipt className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold leading-tight">
+                {language === 'hi' ? 'बिल बनाएं' : 'Make a Bill'}
+              </p>
+              <p className="mt-0.5 text-xs text-white/80 truncate">
+                {language === 'hi' ? 'स्कैन करें या सामान चुनें' : 'Scan or tap items to sell'}
+              </p>
+            </div>
+          </MagneticButton>
+
+          <MagneticButton
+            type="button"
+            strength={0.08}
+            onClick={() => setScanModalOpen(true)}
+            className="flex items-center gap-4 rounded-2xl bg-[#1DD3B0] px-5 py-4 text-left text-[#0D0F10] shadow-sm hover:bg-[#17BE9E] transition-colors cursor-pointer"
+          >
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0D0F10]/12">
+              <ScanBarcode className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold leading-tight">
+                {language === 'hi' ? 'स्टॉक जोड़ें / स्कैन' : 'Add / Scan Stock'}
+              </p>
+              <p className="mt-0.5 text-xs text-[#0D0F10]/75 truncate">
+                {language === 'hi' ? 'नया माल और खरीद रेट लिखें' : 'Add items & expiry date'}
+              </p>
+            </div>
+          </MagneticButton>
+
+          <MagneticButton
+            type="button"
+            strength={0.08}
+            onClick={() => setActiveTab('chat')}
+            className="flex items-center gap-4 rounded-2xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] px-5 py-4 text-left text-[#111418] dark:text-white shadow-sm hover:border-[#0097B2]/60 transition-colors cursor-pointer"
+          >
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0097B2]/12 text-[#0097B2] dark:text-[#1DD3B0]">
+              <Mic className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold leading-tight">
+                {language === 'hi' ? 'बोलकर जोड़ें' : 'Speak to Add'}
+              </p>
+              <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#8E96A4] truncate">
+                {language === 'hi' ? 'हिंदी या इंग्लिश में बोलें' : 'Add stock or sales by voice'}
+              </p>
+            </div>
+          </MagneticButton>
+        </section>
+
+        {/* BLOCK 2: 3 Simple Today Numbers */}
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {/* KPI 1: Total Items in Stock */}
+          {/* Number 1: Today's Sales */}
           <TiltCard
             asButton
-            maxTilt={4.5}
-            glowColor="rgba(0, 151, 178, 0.22)"
+            maxTilt={3}
+            glowColor="rgba(46, 212, 122, 0.16)"
+            onClick={() => setActiveTab('billing')}
+            className="text-left rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] p-5 hover:border-[#2ED47A]/60 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2ED47A]/14 text-[#16A34A] dark:text-[#2ED47A]">
+                <ShoppingBag className="h-5 w-5" />
+              </div>
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                {metrics.salesCount} {language === 'hi' ? 'बिल' : metrics.salesCount === 1 ? 'sale' : 'sales'}
+              </span>
+            </div>
+            <p className="mt-3.5 font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
+              ₹{metrics.revenue.toLocaleString('en-IN')}
+            </p>
+            <p className="mt-1 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+              {language === 'hi' ? 'आज की बिक्री' : "Today's Sales"}
+            </p>
+          </TiltCard>
+
+          {/* Number 2: Saved This Week (tap to see breakdown) */}
+          <TiltCard
+            asButton
+            maxTilt={3}
+            glowColor="rgba(29, 211, 176, 0.18)"
+            onClick={() => setShowSavingsDetails((prev) => !prev)}
+            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
+              showSavingsDetails
+                ? 'border-[#1DD3B0] bg-[#F0FDFA] dark:bg-[#11211E]'
+                : 'border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] hover:border-[#1DD3B0]/60'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1DD3B0]/14 text-[#0B8770] dark:text-[#1DD3B0]">
+                <PiggyBank className="h-5 w-5" />
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B8770] dark:text-[#1DD3B0]">
+                {showSavingsDetails
+                  ? language === 'hi' ? 'छुपाएं' : 'Hide'
+                  : language === 'hi' ? 'हिसाब देखें' : 'Details'}
+                {showSavingsDetails ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </span>
+            </div>
+            <p className="mt-3.5 font-mono text-3xl font-bold tracking-tight text-[#0B8770] dark:text-[#1DD3B0] tabular-nums">
+              ₹{weeklySavings.totalSavedInr.toLocaleString('en-IN')}
+            </p>
+            <p className="mt-1 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+              {language === 'hi' ? 'इस हफ्ते की बचत' : 'Saved This Week'}
+            </p>
+          </TiltCard>
+
+          {/* Number 3: Needs Attention */}
+          <TiltCard
+            asButton
+            maxTilt={3}
+            glowColor="rgba(245, 183, 47, 0.18)"
             onClick={() => {
-              setStatusFocus('all');
-              setActiveTab('stock');
+              if (attentionCount > 0) {
+                setActiveTab('stock');
+              } else {
+                setShowDetails(true);
+              }
             }}
-            className="text-left rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] p-5 hover:border-[#0097B2]/60 transition-all cursor-pointer"
+            className="text-left rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] p-5 hover:border-[#F5B72F]/60 transition-all cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0097B2]/14 text-[#0097B2] dark:text-[#1DD3B0] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6">
-                <Package className="h-5 w-5" />
+              <div
+                className={`flex h-9 w-9 items-center justify-center rounded-lg ${
+                  attentionCount > 0
+                    ? 'bg-[#F5B72F]/16 text-[#D99B0E] dark:text-[#F5B72F]'
+                    : 'bg-[#2ED47A]/14 text-[#16A34A] dark:text-[#2ED47A]'
+                }`}
+              >
+                {attentionCount > 0 ? (
+                  <AlertTriangle className="h-5 w-5" />
+                ) : (
+                  <CheckCircle2 className="h-5 w-5" />
+                )}
               </div>
-              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#0097B2]" />
+              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785]" />
             </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
-                {metrics.totalUnits.toLocaleString('en-IN')}
-              </span>
-              <span className="text-xs font-medium text-[#64748B] dark:text-[#9AA3B2]">
-                {language === 'hi' ? 'आइटम' : 'Items'}
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
-              {language === 'hi' ? 'कुल स्टॉक मूल्य' : 'Total Inventory in Stock'} ·{' '}
-              <span className="font-mono text-[#111418] dark:text-[#D5DCE6] tabular-nums">
-                ₹{metrics.totalStockValue.toLocaleString('en-IN')}
-              </span>
+            <p className="mt-3.5 font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
+              {attentionCount}
             </p>
-          </TiltCard>
-
-          {/* KPI 2: Restocking Items / Critical Alerts */}
-          <TiltCard
-            asButton
-            maxTilt={4.5}
-            glowColor="rgba(245, 183, 47, 0.2)"
-            onClick={() => setStatusFocus((prev) => (prev === 'reorder' ? 'all' : 'reorder'))}
-            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
-              statusFocus === 'reorder'
-                ? 'border-[#F5B72F] bg-[#FFFBEB] dark:bg-[#1E1C16]'
-                : 'border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] hover:border-[#F5B72F]/60'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F5B72F]/15 text-[#D99B0E] dark:text-[#F5B72F] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#F5B72F]" />
-            </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
-                {metrics.reorderCount}
-              </span>
-              <span className="text-xs font-medium text-[#64748B] dark:text-[#9AA3B2]">
-                {language === 'hi' ? 'रीस्टॉक आइटम' : 'Restocking Items'}
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
-              {statusFocus === 'reorder'
-                ? language === 'hi'
-                  ? 'नीचे फ़िल्टर लागू है'
-                  : 'Filtered below · Tap to reset'
+            <p className="mt-1 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
+              {attentionCount === 0
+                ? language === 'hi' ? 'सब कुछ ठीक है' : 'Everything looks good'
                 : language === 'hi'
-                  ? 'कम स्टॉक अलर्ट'
-                  : 'Critical Alerts · Tap to filter'}
-            </p>
-          </TiltCard>
-
-          {/* KPI 3: Expiring Items */}
-          <TiltCard
-            asButton
-            maxTilt={4.5}
-            glowColor="rgba(240, 68, 82, 0.2)"
-            onClick={() => setStatusFocus((prev) => (prev === 'urgent' ? 'all' : 'urgent'))}
-            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
-              statusFocus === 'urgent'
-                ? 'border-[#F04452] bg-[#FEF2F2] dark:bg-[#221619]'
-                : 'border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#171A1F] hover:border-[#F04452]/60'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F04452]/14 text-[#F04452] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-12">
-                <Hourglass className="h-5 w-5" />
-              </div>
-              <ArrowRight className="h-4 w-4 text-[#94A3B8] dark:text-[#6E7785] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#F04452]" />
-            </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="font-mono text-3xl font-bold tracking-tight text-[#111418] dark:text-white tabular-nums">
-                {metrics.urgentCount}
-              </span>
-              <span className="text-xs font-medium text-[#64748B] dark:text-[#9AA3B2]">
-                {language === 'hi' ? 'एक्सपायरी आइटम' : 'Expiring Items'}
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs font-medium text-[#64748B] dark:text-[#8E96A4]">
-              {language === 'hi' ? 'जल्द एक्सपायरी जोखिम' : 'Nearing Expiration'} ·{' '}
-              <span className="font-mono text-[#F04452] tabular-nums">
-                ₹{metrics.atRisk.toLocaleString('en-IN')}
-              </span>
+                  ? 'ध्यान देने वाले आइटम'
+                  : 'Needs Attention'}
             </p>
           </TiltCard>
         </section>
 
-        {/* ROW 1.5: Is Hafte Ki Bachat (Weekly Total Money Saved) + Purchase Price Hike Watch */}
-        <section
-          className={`grid grid-cols-1 gap-4 ${
-            priceHikeAlerts.length > 0 ? 'lg:grid-cols-12' : ''
-          }`}
-        >
-          <div
-            className={`${
-              priceHikeAlerts.length > 0 ? 'lg:col-span-7' : ''
-            } rounded-xl border border-[#1DD3B0]/35 bg-white dark:bg-[#15181C] p-5`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1DD3B0]/14 text-[#0B8770] dark:text-[#1DD3B0] shrink-0">
-                  <PiggyBank className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[#111418] dark:text-white">
-                    {language === 'hi'
-                      ? 'इस हफ्ते की कुल बचत (पैसा बचाया)'
-                      : 'Weekly Total Money Saved'}
-                  </h2>
-                  <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
-                    {language === 'hi'
-                      ? `${weeklySavings.unitsSavedFromWaste} यूनिट खराब होने से बचाए गए · लाइव रिकॉर्ड से हिसाब`
-                      : `${weeklySavings.unitsSavedFromWaste} units rescued from expiry & waste · calculated from live ledger`}
-                  </p>
-                </div>
-              </div>
-
-              <div className="text-right">
-                <p className="font-mono text-2xl sm:text-3xl font-bold text-[#0B8770] dark:text-[#1DD3B0] tabular-nums">
-                  ₹{weeklySavings.totalSavedInr.toLocaleString('en-IN')}
-                </p>
-                <p className="text-[11px] font-medium text-[#64748B] dark:text-[#8E96A4]">
-                  {language === 'hi' ? 'पिछले 7 दिन' : 'Last 7 days'}
-                </p>
-              </div>
-            </div>
-
-            <div
-              className={`mt-4 grid grid-cols-1 sm:grid-cols-2 ${
-                priceHikeAlerts.length === 0 ? 'lg:grid-cols-4' : ''
-              } gap-2.5`}
+        {/* Expandable Weekly Savings Breakdown */}
+        <AnimatePresence>
+          {showSavingsDetails && (
+            <motion.section
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden"
             >
-              {weeklySavings.breakdown.map((line) => (
-                <div
-                  key={line.id}
-                  className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2.5"
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[#334155] dark:text-[#D5DBE3] truncate">
-                      {language === 'hi' ? line.labelHi : line.labelEn}
-                    </span>
-                    <span className="font-mono text-xs font-bold text-[#0B8770] dark:text-[#1DD3B0] tabular-nums shrink-0">
-                      ₹{line.amountInr.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[10px] leading-snug text-[#64748B] dark:text-[#8E96A4]">
-                    {language === 'hi' ? line.detailHi : line.detailEn}
+              <div className="rounded-xl border border-[#1DD3B0]/35 bg-white dark:bg-[#15181C] p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
+                  <p className="text-sm font-bold text-[#111418] dark:text-white">
+                    {language === 'hi'
+                      ? `इस हफ्ते ${weeklySavings.unitsSavedFromWaste} आइटम खराब होने से बचाए`
+                      : `Rescued ${weeklySavings.unitsSavedFromWaste} items from waste in the last 7 days`}
                   </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {priceHikeAlerts.length > 0 && (
-            <div className="lg:col-span-5 rounded-xl border border-[#F04452]/40 bg-[#FEF2F2]/70 dark:bg-[#211316] p-5 flex flex-col justify-between gap-3">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[#C81E2B] dark:text-[#FF7882]">
-                    <TrendingUp className="h-4 w-4 shrink-0" />
-                    <h2 className="font-display text-sm sm:text-base font-bold">
-                      {language === 'hi'
-                        ? `खरीद मूल्य बढ़ा (${priceHikeAlerts.length} आइटम)`
-                        : `Purchase Price Hikes (${priceHikeAlerts.length})`}
-                    </h2>
-                  </div>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('stock')}
-                    className="text-[11px] font-semibold text-[#0097B2] dark:text-[#1DD3B0] hover:underline cursor-pointer whitespace-nowrap"
+                    onClick={() => setShowSavingsDetails(false)}
+                    className="text-xs font-semibold text-[#64748B] hover:text-[#111418] dark:hover:text-white cursor-pointer"
                   >
-                    {language === 'hi' ? 'MRP अपडेट करें →' : 'Update MRP →'}
+                    {language === 'hi' ? 'बंद करें' : 'Close'}
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-[#64748B] dark:text-[#B9A4A8]">
-                  {language === 'hi'
-                    ? 'पिछली खरीद की तुलना में इन उत्पादों का थोक रेट बढ़ गया है।'
-                    : 'Wholesale purchase rate rose compared to earlier stock batches.'}
-                </p>
-
-                <div className="mt-3 space-y-2">
-                  {priceHikeAlerts.slice(0, 3).map((alert) => (
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {weeklySavings.breakdown.map((line) => (
                     <div
-                      key={alert.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[#F04452]/25 bg-white/85 dark:bg-[#15181C] px-3 py-2 text-xs"
+                      key={line.id}
+                      className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2.5"
                     >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#111418] dark:text-white truncate">
-                          {alert.item.name}
-                        </p>
-                        <p className="font-mono text-[11px] text-[#64748B] dark:text-[#9AA3B2] tabular-nums">
-                          ₹{alert.previousCost} → <strong className="text-[#F04452]">₹{alert.latestCost}</strong> · MRP ₹{alert.item.unitPrice}
-                        </p>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#334155] dark:text-[#D5DBE3] truncate">
+                          {language === 'hi' ? line.labelHi : line.labelEn}
+                        </span>
+                        <span className="font-mono text-xs font-bold text-[#0B8770] dark:text-[#1DD3B0] tabular-nums shrink-0">
+                          ₹{line.amountInr.toLocaleString('en-IN')}
+                        </span>
                       </div>
-                      <span className="rounded-md bg-[#F04452]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#F04452] tabular-nums shrink-0">
-                        +{alert.diffPct}%
-                      </span>
+                      <p className="mt-1 text-[10px] leading-snug text-[#64748B] dark:text-[#8E96A4]">
+                        {language === 'hi' ? line.detailHi : line.detailEn}
+                      </p>
                     </div>
                   ))}
                 </div>
               </div>
-            </div>
+            </motion.section>
           )}
+        </AnimatePresence>
+
+        {/* Compact Price Hike Warning Banner (only shown when detected) */}
+        {priceHikeAlerts.length > 0 && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F04452]/40 bg-[#FEF2F2]/80 dark:bg-[#211316] px-4 py-3 text-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <TrendingUp className="h-4 w-4 text-[#F04452] shrink-0" />
+              <p className="text-[#111418] dark:text-white truncate">
+                <strong className="font-semibold">
+                  {language === 'hi'
+                    ? `${priceHikeAlerts[0].item.name} का खरीद रेट बढ़ा:`
+                    : `Price went up on ${priceHikeAlerts[0].item.name}:`}
+                </strong>{' '}
+                <span className="font-mono text-xs tabular-nums text-[#64748B] dark:text-[#D1C1C4]">
+                  ₹{priceHikeAlerts[0].previousCost} →{' '}
+                  <strong className="text-[#F04452]">₹{priceHikeAlerts[0].latestCost}</strong>{' '}
+                  (+{priceHikeAlerts[0].diffPct}%)
+                  {priceHikeAlerts.length > 1
+                    ? language === 'hi'
+                      ? ` · +${priceHikeAlerts.length - 1} और`
+                      : ` · +${priceHikeAlerts.length - 1} more`
+                    : ''}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('stock')}
+              className="rounded-lg bg-[#F04452] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D92D3A] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {language === 'hi' ? 'दाम अपडेट करें' : 'Update Price'}
+            </button>
+          </section>
+        )}
+
+        {/* Empty Starter Banner if shop has no items */}
+        {!isLoadingData && activeItems.length === 0 && (
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#0097B2]/35 bg-white dark:bg-[#15181C] p-5">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#111418] dark:text-white">
+                {language === 'hi'
+                  ? 'शुरू करने के लिए सामान जोड़ें'
+                  : 'Add items to start using your shop'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#8E96A4]">
+                {language === 'hi'
+                  ? 'आप 1-क्लिक में सैंपल सामान भी लोड कर सकते हैं।'
+                  : 'Or load a ready-made starter list of common shop items.'}
+              </p>
+            </div>
+            <MagneticButton
+              type="button"
+              onClick={seedStarterStock}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0097B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00829A] cursor-pointer whitespace-nowrap"
+            >
+              <PackagePlus className="h-4 w-4" />
+              <span>{copy.loadSampleStock}</span>
+            </MagneticButton>
+          </section>
+        )}
+
+        {/* BLOCK 3: Main 2-Column Daily Workspace (What to Do Today + Today's Sales Log) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Left: What to Do Today */}
+          <div className="lg:col-span-6 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
+                <h3 className="font-display text-base font-bold text-[#111418] dark:text-white">
+                  {language === 'hi' ? 'आज क्या करना है' : 'What to Do Today'}
+                </h3>
+                <span className="font-mono text-xs text-[#64748B] dark:text-[#8E96A4] tabular-nums">
+                  {priorityActions.length} {language === 'hi' ? 'काम' : priorityActions.length === 1 ? 'task' : 'tasks'}
+                </span>
+              </div>
+
+              {priorityActions.length === 0 ? (
+                <div className="flex items-center gap-2.5 py-8 text-sm text-[#16A34A] dark:text-[#2ED47A]">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                  <span>
+                    {language === 'hi'
+                      ? 'आज सब ठीक है! कोई सामान खत्म या एक्सपायर नहीं हो रहा।'
+                      : 'All good today! Nothing is running low or expiring soon.'}
+                  </span>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2.5">
+                  {priorityActions.slice(0, 6).map((act) => (
+                    <div
+                      key={act.id}
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#1A1E24] p-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProductBadge name={act.item.name} category={act.item.category} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[#111418] dark:text-white truncate">
+                            {language === 'hi' ? act.titleHi : act.titleEn}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4] truncate">
+                            {language === 'hi' ? act.recommendationHi : act.recommendationEn}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {act.suggestedActionType === 'apply_discount' && act.suggestedDiscount ? (
+                          <button
+                            type="button"
+                            disabled={act.item.discountPercent >= act.suggestedDiscount}
+                            onClick={() =>
+                              handleApplyDiscount(act.id, act.item.id, act.suggestedDiscount!)
+                            }
+                            className="rounded-lg bg-[#F5B72F]/16 px-3 py-1.5 text-xs font-semibold text-[#D99B0E] dark:text-[#F5B72F] hover:bg-[#F5B72F] hover:text-[#111418] disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            {act.item.discountPercent >= act.suggestedDiscount
+                              ? `${act.item.discountPercent}% On`
+                              : language === 'hi'
+                                ? `${act.suggestedDiscount}% छूट दें`
+                                : `Give ${act.suggestedDiscount}% Off`}
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            {(() => {
+                              const sup = findBestSupplierForItem(act.item, suppliers);
+                              const orderQty = act.suggestedReorderQty || 10;
+                              const msg = buildSupplierReorderWhatsAppMessage({
+                                supplierName: sup?.name || 'Supplier',
+                                shopName: profile?.shopName || 'Dukaan Dost Store',
+                                language,
+                                lines: [
+                                  {
+                                    name: act.item.name,
+                                    currentQty: act.item.quantity,
+                                    orderQty,
+                                    unit: act.item.unit,
+                                  },
+                                ],
+                              });
+                              return (
+                                <a
+                                  href={buildWhatsAppUrl(sup?.phone, msg)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={
+                                    language === 'hi'
+                                      ? 'WhatsApp पर ऑर्डर भेजें'
+                                      : 'Send order on WhatsApp'
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#1DD3B0]/50 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-xs font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors whitespace-nowrap"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span>{language === 'hi' ? 'WhatsApp ऑर्डर' : 'Order'}</span>
+                                </a>
+                              );
+                            })()}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickRestock(act.id, act.item, act.suggestedReorderQty || 10)
+                              }
+                              className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              +{act.suggestedReorderQty || 10}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {eveningCandidate && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3.5 py-2 text-xs">
+                <span className="text-[#475569] dark:text-[#A9B2C0]">
+                  {language === 'hi'
+                    ? `क्या आज 2 ${eveningCandidate.name} बिके?`
+                    : `Did 2 ${eveningCandidate.name} sell today?`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await handleQuickSale(
+                        `eve_${eveningCandidate.id}`,
+                        eveningCandidate.id,
+                        Math.min(2, eveningCandidate.quantity),
+                        eveningCandidate.name
+                      );
+                      setEveningDismissedId(eveningCandidate.id);
+                    }}
+                    className="rounded-md bg-[#0097B2] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#00829A] cursor-pointer"
+                  >
+                    {language === 'hi' ? 'हां, लिखें' : 'Yes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEveningDismissedId(eveningCandidate.id)}
+                    className="text-[11px] font-medium text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white cursor-pointer"
+                  >
+                    {language === 'hi' ? 'नहीं' : 'Skip'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Today's Sales & Stock Log (₹) */}
+          <div className="lg:col-span-6 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="h-4 w-4 text-[#0097B2]" />
+                <h3 className="font-display text-base font-bold text-[#111418] dark:text-white">
+                  {language === 'hi' ? 'आज की बिक्री और स्टॉक लॉग' : "Today's Sales & Stock Log"}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-1 rounded-lg bg-[#F1F5F9] dark:bg-[#111417] p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'all', labelEn: 'All', labelHi: 'सभी' },
+                    { id: 'sale', labelEn: 'Sales', labelHi: 'बिक्री' },
+                    { id: 'purchase', labelEn: 'Stock In', labelHi: 'स्टॉक' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLogFilter(tab.id)}
+                    className={`rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer ${
+                      logFilter === tab.id
+                        ? 'bg-white dark:bg-[#1E242C] text-[#111418] dark:text-white shadow-xs'
+                        : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
+                    }`}
+                  >
+                    {language === 'hi' ? tab.labelHi : tab.labelEn}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Sales vs Stock-In Mini Strip */}
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
+                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'आज की बिक्री' : "Today's Sales"}
+                </p>
+                <p className="font-mono text-sm font-bold text-[#16A34A] dark:text-[#2ED47A] tabular-nums">
+                  +₹{metrics.revenue.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
+                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'स्टॉक खरीदा' : 'Stock Added'}
+                </p>
+                <p className="font-mono text-sm font-bold text-[#0097B2] dark:text-[#1DD3B0] tabular-nums">
+                  ₹{metrics.stockInValue.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
+                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
+                  {language === 'hi' ? 'कुल एंट्री' : 'Entries'}
+                </p>
+                <p className="font-mono text-sm font-bold text-[#111418] dark:text-white tabular-nums">
+                  {metrics.salesCount} {language === 'hi' ? 'बिक्री' : 'sales'} · {metrics.purchaseCount} {language === 'hi' ? 'इन' : 'in'}
+                </p>
+              </div>
+            </div>
+
+            {filteredTransactions.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-6 text-center space-y-3">
+                <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
+                  {transactions.length === 0
+                    ? language === 'hi'
+                      ? 'अभी तक आज कोई बिक्री दर्ज नहीं हुई — 1-टैप से लिखें:'
+                      : 'No sales recorded yet today — tap an item to log a quick sale:'
+                    : language === 'hi'
+                      ? 'इस फ़िल्टर में अभी कोई एंट्री नहीं है।'
+                      : 'No entries match this filter yet.'}
+                </p>
+
+                {activeItems.filter((it) => it.quantity > 0).length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {activeItems
+                      .filter((it) => it.quantity > 0)
+                      .slice(0, 3)
+                      .map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={busyActionId === `qsale_${item.id}`}
+                          onClick={() => handleQuickSale(`qsale_${item.id}`, item.id, 1, item.name)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1DD3B0]/45 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors cursor-pointer"
+                        >
+                          <ShoppingBag className="h-3 w-3" />
+                          <span>
+                            {language === 'hi' ? `1 बिका · ${item.name.split(' ')[0]}` : `Sold 1 ${item.name.split(' ')[0]}`} (₹{item.unitPrice})
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('billing')}
+                    className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer"
+                  >
+                    {language === 'hi' ? 'बिल बनाएं' : 'Make a Bill'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('chat')}
+                    className="rounded-lg border border-[#CBD5E1] dark:border-[#2B3138] px-3 py-1.5 text-xs font-semibold text-[#334155] dark:text-[#D5DBE3] hover:border-[#0097B2] transition-colors cursor-pointer"
+                  >
+                    {language === 'hi' ? 'बोलकर लिखें' : 'Use Voice'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <ul className="mt-3 flex-1 divide-y divide-[#E2E8F0] dark:divide-[#20242B]">
+                {filteredTransactions.slice(0, 10).map((tx) => {
+                  const isSale = tx.type === 'sale';
+                  const isDiscount = tx.type === 'discount';
+                  const matchedItem = items.find((i) => i.id === tx.itemId);
+                  return (
+                    <li
+                      key={tx.id}
+                      className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProductBadge
+                          name={tx.itemName}
+                          category={matchedItem?.category || 'packaged'}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#111418] dark:text-[#F3F5F7] truncate">
+                            {isSale
+                              ? language === 'hi'
+                                ? 'बिका'
+                                : 'Sold'
+                              : isDiscount
+                                ? language === 'hi'
+                                  ? 'ऑफ़र छूट'
+                                  : 'Offer'
+                                : language === 'hi'
+                                  ? 'स्टॉक जुड़ा'
+                                  : 'Added'}{' '}
+                            {tx.quantity} {matchedItem?.unit || 'units'} · {tx.itemName}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4]">
+                            {tx.source === 'voice'
+                              ? 'Voice'
+                              : tx.source === 'bill_ocr'
+                                ? 'Scan / Photo'
+                                : tx.source === 'pos_billing'
+                                  ? 'Quick Bill'
+                                  : tx.source === 'offline_sync'
+                                    ? 'Offline Sync'
+                                    : tx.source === 'manual'
+                                      ? 'Manual Entry'
+                                      : 'Quick Tap'}
+                            {tx.localTime ? ` · ${tx.localTime}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                          isSale
+                            ? 'text-[#16A34A] dark:text-[#2ED47A]'
+                            : isDiscount
+                              ? 'text-[#D99B0E] dark:text-[#F5B72F]'
+                              : 'text-[#0097B2] dark:text-[#1DD3B0]'
+                        }`}
+                      >
+                        {isSale ? '+' : ''}₹{tx.totalAmount.toLocaleString('en-IN')}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </section>
 
-        {/* ROW 2: 3 MediServe Analytics Charts (Lime Bar · Gold Line · 4-Color Donut) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* BLOCK 4: Collapsed-by-Default Toggle for Charts & Full Stock List */}
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => setShowDetails((prev) => !prev)}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#2E343E] bg-white/70 dark:bg-[#15181C] px-4 py-3 text-sm font-semibold text-[#334155] dark:text-[#D1D8E3] hover:border-[#0097B2] hover:text-[#0097B2] dark:hover:text-[#1DD3B0] transition-colors cursor-pointer"
+          >
+            {detailsExpanded ? (
+              <>
+                <ChevronUp className="h-4 w-4" />
+                <span>
+                  {language === 'hi' ? 'चार्ट और पूरी स्टॉक लिस्ट छुपाएं' : 'Hide Charts & All Items'}
+                </span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-4 w-4" />
+                <span>
+                  {language === 'hi'
+                    ? `चार्ट और पूरी स्टॉक लिस्ट देखें (${activeItems.length} आइटम)`
+                    : `Show Charts & All Items (${activeItems.length} items)`}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Collapsible Charts + Full Stock Table */}
+        <AnimatePresence>
+          {detailsExpanded && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden space-y-5"
+            >
+              {/* Analytics Charts */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Chart 1: Top 5 Fast-Moving Items (Lime-Green Rounded Bars #C8EA60) */}
           <TiltCard
             maxTilt={2.5}
@@ -748,7 +1166,7 @@ export const DailyPlanView: React.FC = () => {
                   <span className="text-[9px] font-medium text-[#64748B] dark:text-[#8E96A4]">
                     {hoveredSliceIdx !== null
                       ? categoryDonut[hoveredSliceIdx].label.split(' ')[0]
-                      : 'SKUs'}
+                      : language === 'hi' ? 'आइटम' : 'Items'}
                   </span>
                 </div>
               </div>
@@ -779,7 +1197,7 @@ export const DailyPlanView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
             <div className="flex items-center gap-2.5">
               <h2 className="font-display text-lg font-bold text-[#111418] dark:text-white">
-                {language === 'hi' ? 'स्टॉक ट्रैकिंग' : 'Tracking'}
+                {language === 'hi' ? 'सभी सामान' : 'All Items'}
               </h2>
               {statusFocus !== 'all' && (
                 <button
@@ -853,8 +1271,8 @@ export const DailyPlanView: React.FC = () => {
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <p className="font-display text-base font-semibold text-[#111418] dark:text-white">
                 {language === 'hi'
-                  ? 'स्टॉक खाली है — सैंपल किराना आइटम लोड करें'
-                  : 'No stock items yet — load starter kirana inventory'}
+                  ? 'स्टॉक खाली है — सैंपल आइटम लोड करें'
+                  : 'No stock items yet — load starter inventory'}
               </p>
               <MagneticButton
                 type="button"
@@ -1001,331 +1419,9 @@ export const DailyPlanView: React.FC = () => {
             </div>
           )}
         </section>
-
-        {/* ROW 4: Priority Morning Shelf Actions (6 cols) + Today's Sales & Stock Log (6 cols) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* Left: Priority Morning Shelf Moves */}
-          <div className="lg:col-span-6 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
-                <h3 className="font-display text-base font-bold text-[#111418] dark:text-white">
-                  {language === 'hi' ? 'सुबह की प्राथमिकता सूची' : 'Morning Action Plan'}
-                </h3>
-                <span className="font-mono text-xs text-[#64748B] dark:text-[#8E96A4] tabular-nums">
-                  {priorityActions.length} {language === 'hi' ? 'काम' : 'actions'}
-                </span>
-              </div>
-
-              {priorityActions.length === 0 ? (
-                <div className="flex items-center gap-2.5 py-8 text-sm text-[#16A34A] dark:text-[#2ED47A]">
-                  <CheckCircle2 className="h-5 w-5 shrink-0" />
-                  <span>
-                    {language === 'hi'
-                      ? 'सभी आइटम सुरक्षित और पर्याप्त स्टॉक में हैं।'
-                      : 'All stocked items are fresh and above reorder thresholds.'}
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-3 space-y-2.5 max-h-[290px] overflow-y-auto pr-1">
-                  {priorityActions.slice(0, 6).map((act) => (
-                    <div
-                      key={act.id}
-                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#1A1E24] p-3"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ProductBadge name={act.item.name} category={act.item.category} size="sm" />
-                        <div className="min-w-0">
-                          <p className="text-[13px] font-semibold text-[#111418] dark:text-white truncate">
-                            {language === 'hi' ? act.titleHi : act.titleEn}
-                          </p>
-                          <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4] truncate">
-                            {language === 'hi' ? act.recommendationHi : act.recommendationEn}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0">
-                        {act.suggestedActionType === 'apply_discount' && act.suggestedDiscount ? (
-                          <button
-                            type="button"
-                            disabled={act.item.discountPercent >= act.suggestedDiscount}
-                            onClick={() =>
-                              handleApplyDiscount(act.id, act.item.id, act.suggestedDiscount!)
-                            }
-                            className="rounded-lg bg-[#F5B72F]/16 px-3 py-1.5 text-xs font-semibold text-[#D99B0E] dark:text-[#F5B72F] hover:bg-[#F5B72F] hover:text-[#111418] disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            {act.item.discountPercent >= act.suggestedDiscount
-                              ? `${act.item.discountPercent}% On`
-                              : `Apply ${act.suggestedDiscount}%`}
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1.5">
-                            {(() => {
-                              const sup = findBestSupplierForItem(act.item, suppliers);
-                              const orderQty = act.suggestedReorderQty || 10;
-                              const msg = buildSupplierReorderWhatsAppMessage({
-                                supplierName: sup?.name || 'Supplier',
-                                shopName: profile?.shopName || 'Dukaan Dost Kirana',
-                                language,
-                                lines: [
-                                  {
-                                    name: act.item.name,
-                                    currentQty: act.item.quantity,
-                                    orderQty,
-                                    unit: act.item.unit,
-                                  },
-                                ],
-                              });
-                              return (
-                                <a
-                                  href={buildWhatsAppUrl(sup?.phone, msg)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={
-                                    language === 'hi'
-                                      ? 'WhatsApp पर सप्लायर को ऑर्डर भेजें'
-                                      : 'Send low-stock order on WhatsApp'
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#1DD3B0]/50 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-xs font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors whitespace-nowrap"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" />
-                                  <span>{language === 'hi' ? 'ऑर्डर' : 'Order'}</span>
-                                </a>
-                              );
-                            })()}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleQuickRestock(act.id, act.item, act.suggestedReorderQty || 10)
-                              }
-                              className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              +{act.suggestedReorderQty || 10} {act.item.unit}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Compact Evening 1-Tap Check-Up */}
-            {eveningCandidate && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#0097B2]/30 bg-[#0097B2]/8 px-3.5 py-2.5 text-xs">
-                <span className="text-[#111418] dark:text-[#D8E1EC]">
-                  {language === 'hi'
-                    ? `शाम की जांच: क्या ${eveningCandidate.name} के 2 बिके?`
-                    : `Evening check: Did 2 ${eveningCandidate.name} sell today?`}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await handleQuickSale(
-                        `eve_${eveningCandidate.id}`,
-                        eveningCandidate.id,
-                        Math.min(2, eveningCandidate.quantity),
-                        eveningCandidate.name
-                      );
-                      setEveningDismissedId(eveningCandidate.id);
-                    }}
-                    className="rounded-md bg-[#0097B2] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#00829A] cursor-pointer"
-                  >
-                    Yes, log sale
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEveningDismissedId(eveningCandidate.id)}
-                    className="text-[11px] font-medium text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white cursor-pointer"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Right: Today's Sales & Stock Log (₹) */}
-          <div className="lg:col-span-6 rounded-xl border border-[#E2E8F0] dark:border-[#23272E] bg-white dark:bg-[#15181C] p-5 flex flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0] dark:border-[#23272E]">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="h-4 w-4 text-[#0097B2]" />
-                <h3 className="font-display text-base font-bold text-[#111418] dark:text-white">
-                  {language === 'hi' ? 'आज की बिक्री और स्टॉक लॉग (₹)' : "Today's Sales & Stock Log"}
-                </h3>
-              </div>
-
-              <div className="flex items-center gap-1 rounded-lg bg-[#F1F5F9] dark:bg-[#111417] p-0.5 text-[11px]">
-                {(
-                  [
-                    { id: 'all', labelEn: 'All', labelHi: 'सभी' },
-                    { id: 'sale', labelEn: 'Sales', labelHi: 'बिक्री' },
-                    { id: 'purchase', labelEn: 'Stock In', labelHi: 'स्टॉक' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setLogFilter(tab.id)}
-                    className={`rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer ${
-                      logFilter === tab.id
-                        ? 'bg-white dark:bg-[#1E242C] text-[#111418] dark:text-white shadow-xs'
-                        : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
-                    }`}
-                  >
-                    {language === 'hi' ? tab.labelHi : tab.labelEn}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Live Sales vs Stock-In Mini Strip */}
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
-                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
-                  {language === 'hi' ? 'आज की बिक्री' : "Today's Sales"}
-                </p>
-                <p className="font-mono text-sm font-bold text-[#16A34A] dark:text-[#2ED47A] tabular-nums">
-                  +₹{metrics.revenue.toLocaleString('en-IN')}
-                </p>
-              </div>
-              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
-                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
-                  {language === 'hi' ? 'स्टॉक खरीदा' : 'Stock Added'}
-                </p>
-                <p className="font-mono text-sm font-bold text-[#0097B2] dark:text-[#1DD3B0] tabular-nums">
-                  ₹{metrics.stockInValue.toLocaleString('en-IN')}
-                </p>
-              </div>
-              <div className="rounded-lg border border-[#E2E8F0] dark:border-[#23272E] bg-[#F8FAFC] dark:bg-[#111417] px-3 py-2">
-                <p className="text-[10px] font-medium text-[#64748B] dark:text-[#8E96A4]">
-                  {language === 'hi' ? 'कुल एंट्री' : 'Entries'}
-                </p>
-                <p className="font-mono text-sm font-bold text-[#111418] dark:text-white tabular-nums">
-                  {metrics.salesCount} {language === 'hi' ? 'बिक्री' : 'sales'} · {metrics.purchaseCount} {language === 'hi' ? 'इन' : 'in'}
-                </p>
-              </div>
-            </div>
-
-            {filteredTransactions.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center py-6 text-center space-y-3">
-                <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
-                  {transactions.length === 0
-                    ? language === 'hi'
-                      ? 'अभी तक आज कोई बिक्री या स्टॉक एंट्री दर्ज नहीं हुई है — नीचे 1-क्लिक से तुरंत दर्ज करें:'
-                      : 'No sales or restocks recorded yet today — log a quick counter sale below:'
-                    : language === 'hi'
-                      ? 'इस फ़िल्टर में अभी कोई एंट्री नहीं है।'
-                      : 'No entries match this filter yet.'}
-                </p>
-
-                {activeItems.filter((it) => it.quantity > 0).length > 0 && (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    {activeItems
-                      .filter((it) => it.quantity > 0)
-                      .slice(0, 3)
-                      .map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          disabled={busyActionId === `qsale_${item.id}`}
-                          onClick={() => handleQuickSale(`qsale_${item.id}`, item.id, 1, item.name)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1DD3B0]/45 bg-[#1DD3B0]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B8770] dark:text-[#1DD3B0] hover:bg-[#1DD3B0] hover:text-[#0D0F10] transition-colors cursor-pointer"
-                        >
-                          <ShoppingBag className="h-3 w-3" />
-                          <span>
-                            {language === 'hi' ? `1 बिका · ${item.name.split(' ')[0]}` : `Sold 1 ${item.name.split(' ')[0]}`} (₹{item.unitPrice})
-                          </span>
-                        </button>
-                      ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('billing')}
-                    className="rounded-lg bg-[#0097B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00829A] transition-colors cursor-pointer"
-                  >
-                    {language === 'hi' ? 'POS बिल बनाएं' : 'Open POS Billing'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('chat')}
-                    className="rounded-lg border border-[#CBD5E1] dark:border-[#2B3138] px-3 py-1.5 text-xs font-semibold text-[#334155] dark:text-[#D5DBE3] hover:border-[#0097B2] transition-colors cursor-pointer"
-                  >
-                    {language === 'hi' ? 'वॉइस से बोलें' : 'Log via Voice'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <ul className="mt-3 flex-1 divide-y divide-[#E2E8F0] dark:divide-[#20242B] max-h-[300px] overflow-y-auto pr-1">
-                {filteredTransactions.slice(0, 20).map((tx) => {
-                  const isSale = tx.type === 'sale';
-                  const isDiscount = tx.type === 'discount';
-                  const matchedItem = items.find((i) => i.id === tx.itemId);
-                  return (
-                    <li
-                      key={tx.id}
-                      className="flex items-center justify-between gap-3 py-2.5 text-xs"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ProductBadge
-                          name={tx.itemName}
-                          category={matchedItem?.category || 'packaged'}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-[#111418] dark:text-[#F3F5F7] truncate">
-                            {isSale
-                              ? language === 'hi'
-                                ? 'बिका'
-                                : 'Sold'
-                              : isDiscount
-                                ? language === 'hi'
-                                  ? 'ऑफ़र छूट'
-                                  : 'Offer'
-                                : language === 'hi'
-                                  ? 'स्टॉक जुड़ा'
-                                  : 'Added'}{' '}
-                            {tx.quantity} {matchedItem?.unit || 'units'} · {tx.itemName}
-                          </p>
-                          <p className="text-[11px] text-[#64748B] dark:text-[#8E96A4]">
-                            {tx.source === 'voice'
-                              ? 'Hindi Voice'
-                              : tx.source === 'bill_ocr'
-                                ? 'Scan / Bill OCR'
-                                : tx.source === 'pos_billing'
-                                  ? 'POS Bill'
-                                  : tx.source === 'offline_sync'
-                                    ? 'Offline Sync'
-                                    : tx.source === 'manual'
-                                      ? 'Manual Entry'
-                                      : 'Quick Tap'}
-                            {tx.localTime ? ` · ${tx.localTime}` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
-                          isSale
-                            ? 'text-[#16A34A] dark:text-[#2ED47A]'
-                            : isDiscount
-                              ? 'text-[#D99B0E] dark:text-[#F5B72F]'
-                              : 'text-[#0097B2] dark:text-[#1DD3B0]'
-                        }`}
-                      >
-                        {isSale ? '+' : ''}₹{tx.totalAmount.toLocaleString('en-IN')}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <ScanStockModal open={scanModalOpen} onClose={() => setScanModalOpen(false)} />

@@ -157,83 +157,120 @@ export const ShopSimulatorView: React.FC = () => {
         <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-[#24292E] bg-white dark:bg-[#15181C] p-5 space-y-5">
           <div className="flex items-center gap-2">
             <Sliders className="h-4 w-4 text-[#0097B2]" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Scenario Controls</h2>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              {language === 'hi' ? 'आसान बटन' : 'Quick Controls'}
+            </h2>
           </div>
 
           <div className="space-y-4">
-            <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-700 dark:text-[#D5DBE3]">Promotional / Clearance Discount</span>
-                <span className="font-mono font-bold text-[#0097B2]">{discountPct}%</span>
+            {[
+              {
+                label: language === 'hi' ? 'डिस्काउंट / छूट' : 'Promotional / Clearance Discount',
+                valueText: `${discountPct}%`,
+                accentClass: 'text-[#0097B2]',
+                value: discountPct,
+                min: 0,
+                max: 30,
+                step: 5,
+                presets: [0, 5, 10, 15, 20],
+                formatPreset: (n: number) => `${n}%`,
+                onChange: setDiscountPct,
+                activeBtnClass: 'bg-[#0097B2] text-white border-[#0097B2]',
+              },
+              {
+                label: language === 'hi' ? 'कीमत में बदलाव' : 'Selling Price Adjustment',
+                valueText: priceAdjustPct > 0 ? `+${priceAdjustPct}%` : `${priceAdjustPct}%`,
+                accentClass: 'text-[#0B8770] dark:text-[#1DD3B0]',
+                value: priceAdjustPct,
+                min: -10,
+                max: 15,
+                step: 1,
+                presets: [-5, 0, 5, 10, 15],
+                formatPreset: (n: number) => (n > 0 ? `+${n}%` : `${n}%`),
+                onChange: setPriceAdjustPct,
+                activeBtnClass: 'bg-[#1DD3B0] text-[#0D0F10] border-[#1DD3B0]',
+              },
+              {
+                label: language === 'hi' ? 'थोक खरीद में बचत' : 'Supplier Bulk Cost Savings',
+                valueText: `-${wholesaleNegotiationPct}% cost`,
+                accentClass: 'text-[#5A7800] dark:text-[#C8EA60]',
+                value: wholesaleNegotiationPct,
+                min: 0,
+                max: 10,
+                step: 1,
+                presets: [0, 2, 5, 8, 10],
+                formatPreset: (n: number) => `-${n}%`,
+                onChange: setWholesaleNegotiationPct,
+                activeBtnClass: 'bg-[#C8EA60] text-[#0D0F10] border-[#C8EA60]',
+              },
+              {
+                label: language === 'hi' ? 'अतिरिक्त स्टॉक खरीद' : 'Extra Stock Purchase Buffer',
+                valueText: `+${bulkBuyBoostPct}% (₹${sim.extraStockSpend.toLocaleString('en-IN')})`,
+                accentClass: 'text-[#B59214] dark:text-[#E9C846]',
+                value: bulkBuyBoostPct,
+                min: 0,
+                max: 50,
+                step: 5,
+                presets: [0, 10, 20, 30, 50],
+                formatPreset: (n: number) => `+${n}%`,
+                onChange: setBulkBuyBoostPct,
+                activeBtnClass: 'bg-[#E9C846] text-[#0D0F10] border-[#E9C846]',
+              },
+            ].map((ctrl) => (
+              <div
+                key={ctrl.label}
+                className="rounded-xl border border-slate-200 dark:border-[#24292E] bg-slate-50/70 dark:bg-[#111417] p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-700 dark:text-[#D5DBE3]">
+                    {ctrl.label}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => ctrl.onChange(Math.max(ctrl.min, ctrl.value - ctrl.step))}
+                      aria-label={`Decrease ${ctrl.label}`}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 dark:border-[#2E343E] bg-white dark:bg-[#191D22] font-bold text-slate-700 dark:text-white hover:border-[#0097B2] cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <span className={`min-w-[64px] text-center font-mono font-bold tabular-nums ${ctrl.accentClass}`}>
+                      {ctrl.valueText}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => ctrl.onChange(Math.min(ctrl.max, ctrl.value + ctrl.step))}
+                      aria-label={`Increase ${ctrl.label}`}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 dark:border-[#2E343E] bg-white dark:bg-[#191D22] font-bold text-slate-700 dark:text-white hover:border-[#0097B2] cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {ctrl.presets.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => ctrl.onChange(p)}
+                      className={`rounded-lg border py-1 text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        ctrl.value === p
+                          ? ctrl.activeBtnClass
+                          : 'border-slate-200 dark:border-[#262C34] bg-white dark:bg-[#171A1F] text-slate-600 dark:text-[#9AA3B2] hover:border-[#0097B2]/60'
+                      }`}
+                    >
+                      {ctrl.formatPreset(p)}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <input
-                type="range"
-                min={0}
-                max={30}
-                step={1}
-                value={discountPct}
-                onChange={(e) => setDiscountPct(Number(e.target.value))}
-                className="w-full accent-[#0097B2]"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-700 dark:text-[#D5DBE3]">Selling Price Adjustment</span>
-                <span className="font-mono font-bold text-[#1DD3B0]">
-                  {priceAdjustPct > 0 ? `+${priceAdjustPct}%` : `${priceAdjustPct}%`}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={-10}
-                max={15}
-                step={1}
-                value={priceAdjustPct}
-                onChange={(e) => setPriceAdjustPct(Number(e.target.value))}
-                className="w-full accent-[#1DD3B0]"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-700 dark:text-[#D5DBE3]">Supplier Bulk Cost Savings</span>
-                <span className="font-mono font-bold text-[#C8EA60]">-{wholesaleNegotiationPct}% cost</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={10}
-                step={1}
-                value={wholesaleNegotiationPct}
-                onChange={(e) => setWholesaleNegotiationPct(Number(e.target.value))}
-                className="w-full accent-[#C8EA60]"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-700 dark:text-[#D5DBE3]">Extra Stock Purchase Buffer</span>
-                <span className="font-mono font-bold text-[#E9C846]">
-                  +{bulkBuyBoostPct}% (₹{sim.extraStockSpend.toLocaleString('en-IN')} cash needed)
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={50}
-                step={5}
-                value={bulkBuyBoostPct}
-                onChange={(e) => setBulkBuyBoostPct(Number(e.target.value))}
-                className="w-full accent-[#E9C846]"
-              />
-            </div>
+            ))}
           </div>
 
           <div className="flex items-start gap-2 rounded-xl bg-slate-50 dark:bg-[#111417] p-3 text-[11px] text-slate-500 dark:text-[#8E98A4]">
             <Info className="h-4 w-4 text-[#0097B2] shrink-0 mt-0.5" />
             <span>
-              Elasticity model estimates demand response for Indian kirana staples & FMCG based on your current {activeItems.length} active SKUs.
+              Simple estimate of how customer demand may respond for your {activeItems.length} active store items.
             </span>
           </div>
         </div>

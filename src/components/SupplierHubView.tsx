@@ -35,7 +35,7 @@ export const SupplierHubView: React.FC = () => {
     receivePurchaseOrder,
   } = useShop();
 
-  const shopName = profile?.shopName || 'Dukaan Dost Kirana';
+  const shopName = profile?.shopName || 'Dukaan Dost Store';
 
   const [showAddSupplier, setShowAddSupplier] = useState(false);
   const [name, setName] = useState('');

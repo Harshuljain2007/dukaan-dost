@@ -421,9 +421,9 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const newProfile: ShopProfile = {
             uid: nextUser.uid,
             shopName: sanitizeString(
-              `${firstName}'s Kirana Store`,
+              `${firstName}'s Store`,
               BLUEPRINT_LIMITS.shopNameMaxLen,
-              'My Kirana Store'
+              'My Store'
             ),
             ownerName,
             preferredLanguage: language,
@@ -616,7 +616,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateShopName = useCallback(
     async (rawName: string) => {
-      const cleanName = sanitizeString(rawName, BLUEPRINT_LIMITS.shopNameMaxLen, 'My Kirana Store');
+      const cleanName = sanitizeString(rawName, BLUEPRINT_LIMITS.shopNameMaxLen, 'My Store');
       if (!uid) return;
       try {
         await updateDoc(doc(db, 'users', uid), {
@@ -854,7 +854,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile((prev) => (prev ? { ...prev, hasSeededDemo: true } : prev));
       showToast(
         language === 'hi'
-          ? 'किराना स्टॉक, ग्राहक उधार और सप्लायर डेटा लोड हो गया!'
+          ? 'सैंपल स्टॉक, ग्राहक उधार और सप्लायर डेटा लोड हो गया!'
           : 'Loaded starter stock, Udhaar CRM & suppliers into your cloud shop.'
       );
     } catch (error) {
@@ -880,7 +880,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }): Promise<InventoryItem> => {
       const today = getTodayIso(0);
       const qty = Math.max(1, Math.round(input.quantity || 1));
-      const cleanName = sanitizeString(input.name, BLUEPRINT_LIMITS.itemNameMaxLen, 'Grocery Item');
+      const cleanName = sanitizeString(input.name, BLUEPRINT_LIMITS.itemNameMaxLen, 'Store Item');
       const fallbackCat = normalizeCategory(input.category || 'packaged');
       const shelfInfo = lookupShelfLife(cleanName, input.localName || '', fallbackCat);
       const resolvedCat = input.category ? normalizeCategory(input.category) : shelfInfo.category;

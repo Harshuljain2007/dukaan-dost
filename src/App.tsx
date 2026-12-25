@@ -48,8 +48,8 @@ function MainShell() {
 
       <Navbar />
 
-      {/* Main Content Area offset for Desktop 84px Icon-Rail Sidebar */}
-      <div className="flex-1 flex flex-col md:pl-[84px] min-w-0">
+      {/* Main Content Area (Full Width, No Sidebar) */}
+      <div className="flex-1 flex flex-col min-w-0">
         {authError && (
           <div className="mx-auto mt-4 w-full max-w-[1380px] px-4 sm:px-6 lg:px-8">
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F04452]/40 bg-[#F04452]/10 px-4 py-3 text-sm text-[#D92D3A] dark:text-[#FCA5A5]">
@@ -84,12 +84,12 @@ function MainShell() {
               {activeTab === 'stock' && <StockLedgerView />}
               {activeTab === 'billing' && (
                 <ModuleFrame
-                  breadcrumb={language === 'hi' ? 'POS बिलिंग' : 'Smart POS'}
-                  title={language === 'hi' ? 'स्मार्ट GST बिलिंग' : 'Smart POS Billing'}
+                  breadcrumb={language === 'hi' ? 'जल्दी बिल' : 'Quick Bill'}
+                  title={language === 'hi' ? 'जल्दी बिल' : 'Quick Bill'}
                   subtitle={
                     language === 'hi'
-                      ? 'बारकोड स्कैन · CGST/SGST · WhatsApp रसीद'
-                      : 'Barcode Scan · GST Invoices · Auto FEFO Stock Deduction'
+                      ? 'सामान स्कैन या टैप करके बिल बनाएं और WhatsApp पर भेजें'
+                      : 'Scan or tap items to make a bill & share on WhatsApp'
                   }
                 >
                   <SmartBillingView />
@@ -97,12 +97,12 @@ function MainShell() {
               )}
               {activeTab === 'advisor' && (
                 <ModuleFrame
-                  breadcrumb={language === 'hi' ? 'AI एडवाइज़र' : 'AI Intelligence'}
-                  title={language === 'hi' ? 'AI बिज़नेस एडवाइज़र' : 'AI Business Advisor'}
+                  breadcrumb={language === 'hi' ? 'स्मार्ट सलाह' : 'Smart Advice'}
+                  title={language === 'hi' ? 'स्मार्ट सलाह' : 'Smart Advice'}
                   subtitle={
                     language === 'hi'
-                      ? 'मुनाफा विश्लेषण · डिमांड फोरकास्ट · स्टॉक ऑडिट'
-                      : 'Profit Insights · Predictive Inventory · Anomaly Audit Trail'
+                      ? 'तेज़ बिकने वाले आइटम, कम बिक्री और स्टॉक अलर्ट'
+                      : 'Top sellers, slow items & stock alerts'
                   }
                 >
                   <AIAdvisorView />
@@ -110,12 +110,12 @@ function MainShell() {
               )}
               {activeTab === 'crm' && (
                 <ModuleFrame
-                  breadcrumb={language === 'hi' ? 'उधार CRM' : 'Udhaar CRM'}
-                  title={language === 'hi' ? 'उधार और ग्राहक CRM' : 'Udhaar & Customer CRM'}
+                  breadcrumb={language === 'hi' ? 'उधार खाता' : 'Udhaar Book'}
+                  title={language === 'hi' ? 'उधार खाता' : 'Udhaar Book'}
                   subtitle={
                     language === 'hi'
-                      ? 'क्रेडिट खाता · WhatsApp रिमाइंडर · लॉयल्टी पॉइंट्स'
-                      : 'Credit Ledger · WhatsApp Reminders · Loyalty Rewards'
+                      ? 'ग्राहकों का उधार लिखें और WhatsApp रिमाइंडर भेजें'
+                      : 'Track customer credit & send WhatsApp reminders'
                   }
                 >
                   <UdhaarCRMView />
@@ -123,12 +123,12 @@ function MainShell() {
               )}
               {activeTab === 'suppliers' && (
                 <ModuleFrame
-                  breadcrumb={language === 'hi' ? 'सप्लायर हब' : 'Suppliers & PO'}
-                  title={language === 'hi' ? 'सप्लायर इंटेलिजेंस' : 'Supplier Intelligence'}
+                  breadcrumb={language === 'hi' ? 'सप्लायर ऑर्डर' : 'Suppliers & Orders'}
+                  title={language === 'hi' ? 'सप्लायर ऑर्डर' : 'Suppliers & Orders'}
                   subtitle={
                     language === 'hi'
-                      ? 'सप्लायर डेटाबेस · परचेज़ ऑर्डर · खरीद मूल्य इतिहास'
-                      : 'Vendor Database · Smart Reorder Lists · Purchase Orders'
+                      ? 'कम स्टॉक के ऑर्डर सीधे WhatsApp पर भेजें'
+                      : 'Send low-stock orders directly on WhatsApp'
                   }
                 >
                   <SupplierHubView />
@@ -136,12 +136,12 @@ function MainShell() {
               )}
               {activeTab === 'simulator' && (
                 <ModuleFrame
-                  breadcrumb={language === 'hi' ? 'सिमुलेटर' : 'Shop Simulator'}
-                  title={language === 'hi' ? 'शॉप प्रॉफिट सिमुलेटर' : 'Shop What-If Simulator'}
+                  breadcrumb={language === 'hi' ? 'प्रॉफिट टेस्ट' : 'Profit Test'}
+                  title={language === 'hi' ? 'प्रॉफिट टेस्ट' : 'Profit Test'}
                   subtitle={
                     language === 'hi'
-                      ? 'डिस्काउंट व कीमत बदलाव का अनुमानित असर'
-                      : 'Forecast vs Actuals Sandbox · Discounts & Pricing Impact'
+                      ? 'देखें कि छूट या कीमत बदलने से मुनाफे पर क्या असर होगा'
+                      : 'See how a discount or price change affects your profit'
                   }
                 >
                   <ShopSimulatorView />
@@ -151,20 +151,13 @@ function MainShell() {
           </AnimatePresence>
         </main>
 
-        {/* Quiet Dark Charcoal Footer */}
+        {/* Quiet Single-Line Footer */}
         <footer className="hidden md:block border-t border-[#E2E8F0] dark:border-[#1E2227] bg-[#F4F6F8] dark:bg-[#0D0F10]">
-          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-4 px-6 py-4 text-xs text-[#64748B] dark:text-[#8E96A4] lg:px-8">
-            <span>
-              © {new Date().getFullYear()} Dukaan Dost ·{' '}
-              {language === 'hi'
-                ? 'भारतीय दुकानों के लिए स्मार्ट AI रिटेल प्लेटफॉर्म'
-                : 'AI-Powered Smart Retail Management Platform for Indian Local Shops'}
-            </span>
-            <span>
-              {language === 'hi'
-                ? 'AI वॉइस · GST POS · FEFO एक्सपायरी · उधार CRM · ऑफ़लाइन PWA'
-                : 'AI Voice · GST POS · FEFO Expiry · Udhaar CRM · Offline PWA'}
-            </span>
+          <div className="mx-auto max-w-[1380px] px-6 py-4 text-xs text-[#64748B] dark:text-[#8E96A4] lg:px-8">
+            © {new Date().getFullYear()} Dukaan Dost ·{' '}
+            {language === 'hi'
+              ? 'भारतीय दुकानों के लिए आसान रोज़ाना साथी'
+              : 'Simple daily helper for Indian shops'}
           </div>
         </footer>
       </div>

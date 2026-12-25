@@ -111,7 +111,7 @@ export const UdhaarCRMView: React.FC = () => {
   };
 
   const buildReminderUrl = (c: CustomerRecord) => {
-    const shopName = profile?.shopName || 'Dukaan Dost Kirana Store';
+    const shopName = profile?.shopName || 'Dukaan Dost Store';
     const msg =
       language === 'hi'
         ? `नमस्ते ${c.name} जी 🙏\n${shopName} से विनम्र निवेदन है कि आपका बकाया उधार ₹${c.udhaarBalance.toLocaleString('en-IN')} है। कृपया सुविधा अनुसार UPI या कैश से भुगतान करें।\nआपके लॉयल्टी पॉइंट्स: ${c.loyaltyPoints} pts।\nधन्यवाद!`

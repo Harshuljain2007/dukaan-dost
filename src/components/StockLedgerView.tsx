@@ -44,7 +44,7 @@ const CATEGORY_OPTIONS: { id: 'all' | ItemCategory; labelEn: string; labelHi: st
   { id: 'dairy', labelEn: 'Dairy', labelHi: 'डेयरी' },
   { id: 'bakery', labelEn: 'Bakery', labelHi: 'बेकरी' },
   { id: 'packaged', labelEn: 'Packaged', labelHi: 'पैक्ड' },
-  { id: 'staples', labelEn: 'Staples', labelHi: 'किराना' },
+  { id: 'staples', labelEn: 'General / Staples', labelHi: 'सामान्य / राशन' },
   { id: 'beverages', labelEn: 'Beverages', labelHi: 'पेय' },
   { id: 'medical', labelEn: 'Medical', labelHi: 'मेडिकल' },
 ];
@@ -84,7 +84,7 @@ export const StockLedgerView: React.FC = () => {
   const [formCostPrice, setFormCostPrice] = useState('');
   const [formBarcode, setFormBarcode] = useState('');
   const [formGstRate, setFormGstRate] = useState('5');
-  const [formCategory, setFormCategory] = useState<ItemCategory>('dairy');
+  const [formCategory, setFormCategory] = useState<ItemCategory>('packaged');
   const [formExpiryIso, setFormExpiryIso] = useState('');
   const [formDiscount, setFormDiscount] = useState('0');
   const [submitting, setSubmitting] = useState(false);
@@ -174,7 +174,7 @@ export const StockLedgerView: React.FC = () => {
     setFormCostPrice('');
     setFormBarcode('');
     setFormGstRate('5');
-    setFormCategory('dairy');
+    setFormCategory('packaged');
     setFormExpiryIso('');
     setFormDiscount('0');
     setModalOpen(true);
@@ -507,7 +507,7 @@ export const StockLedgerView: React.FC = () => {
             </p>
             <p className="mt-1.5 text-xs text-[#64748B] dark:text-[#8E96A4]">
               {items.length === 0
-                ? 'Scan a product barcode, add an item manually, speak in Voice Chat, or load sample kirana stock.'
+                ? 'Scan a product barcode, add an item manually, speak in Voice Chat, or load sample stock.'
                 : 'Try clearing the top search bar or switching category.'}
             </p>
             {items.length === 0 && (

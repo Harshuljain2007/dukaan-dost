@@ -265,8 +265,8 @@ export const VoiceChatView: React.FC = () => {
                 </h2>
                 <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
                   {language === 'hi'
-                    ? '24+ किराना आइटम के लिए ऑटो एक्सपायरी चालू'
-                    : 'Auto shelf-life expiry enabled for 24+ Indian retail items'}
+                    ? 'सभी तरह की दुकानों और सामान के लिए स्मार्ट ट्रैकिंग चालू'
+                    : 'Smart tracking enabled for any type of shop & product'}
                 </p>
               </div>
 

@@ -301,7 +301,7 @@ async function startServer() {
         contents: prompt,
         config: {
           systemInstruction:
-            'You are Dukaan Dost, a strict, non-hallucinating retail assistant for Indian kirana, dairy, bakery, and medical stores. Parse Hindi, Hinglish, and English voice commands into accurate structured JSON without ever inventing quantities or prices.',
+            'You are Dukaan Dost, a strict, non-hallucinating retail assistant for all types of Indian stores and shops (general retail, grocery, pharmacy/medical, electronics, clothing, hardware, cosmetics, bakery, and more). Parse Hindi, Hinglish, and English voice commands into accurate structured JSON without ever inventing quantities or prices.',
           responseMimeType: 'application/json',
           responseSchema: entryResponseSchema,
           thinkingConfig: {
@@ -436,7 +436,7 @@ async function startServer() {
         },
         config: {
           systemInstruction:
-            'You are Dukaan Dost visual product and barcode scanner for Indian local kirana, dairy, bakery, and medical stores. Read visible product packaging and barcodes accurately into strict JSON without fabricating unprinted prices or dates.',
+            'You are Dukaan Dost visual product and barcode scanner for all types of Indian stores and retail shops. Read visible product packaging and barcodes accurately into strict JSON without fabricating unprinted prices or dates.',
           responseMimeType: 'application/json',
           responseSchema: productScanResponseSchema,
           thinkingConfig: {

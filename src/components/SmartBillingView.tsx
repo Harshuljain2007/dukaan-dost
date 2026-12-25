@@ -109,8 +109,8 @@ export const SmartBillingView: React.FC = () => {
       } else if (guidance.urgency === 'urgent' || guidance.urgency === 'multi_batch') {
         showToast(
           language === 'hi'
-            ? `FEFO सुझाव: पहले ${item.name} का Exp ${expStr} वाला बैच ग्राहक को दें (${guidance.sellFirstBatch.quantity} ${item.unit} बचे)।`
-            : `FEFO: Hand over ${item.name} Batch #1 (Exp ${expStr} · ${guidance.sellFirstBatch.quantity} ${item.unit}) FIRST!`
+            ? `पहले बेचें: ${item.name} का Exp ${expStr} वाला पैकेट ग्राहक को दें (${guidance.sellFirstBatch.quantity} ${item.unit} बचे)।`
+            : `Sell first: Hand over ${item.name} (Exp ${expStr} · ${guidance.sellFirstBatch.quantity} ${item.unit} left) first!`
         );
       } else if (options?.fromScan) {
         showToast(

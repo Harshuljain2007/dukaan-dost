@@ -1,6 +1,6 @@
 {
   "name": "Dukaan Dost",
-  "description": "Proactive stock and expiry assistant for Indian kirana, dairy, and bakery shops with Hindi voice entry, supplier bill photo OCR, auto shelf-life tracking, and daily action plans.",
+  "description": "Simple AI-powered stock, billing, credit ledger, supplier, and expiry helper built for all types of Indian stores and retail shops with Hindi/English voice entry and bill scanning.",
   "requestFramePermissions": ["microphone", "camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

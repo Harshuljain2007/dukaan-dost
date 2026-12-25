@@ -118,7 +118,7 @@ export const OverviewLanding: React.FC = () => {
             {!heroImgErr ? (
               <img
                 src={heroImg}
-                alt="Sunlit Indian neighborhood kirana and dairy store counter"
+                alt="Sunlit Indian neighborhood retail store counter"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgErr(true)}
                 className="h-full w-full object-cover"
@@ -172,7 +172,7 @@ export const OverviewLanding: React.FC = () => {
           >
             <p className="font-mono text-2xl font-bold text-[#D99B0E] dark:text-[#E9C846] tabular-nums">24+ items</p>
             <p className="mt-1 text-xs text-[#64748B] dark:text-[#8E96A4]">
-              Pre-mapped Indian kirana items with auto expiry
+              Works for every type of store &amp; product
             </p>
           </TiltCard>
           <TiltCard
@@ -200,7 +200,7 @@ export const OverviewLanding: React.FC = () => {
                 {!billImgErr ? (
                   <img
                     src={billImg}
-                    alt="Indian Rupee wholesale grocery bill"
+                    alt="Indian Rupee wholesale supplier bill"
                     referrerPolicy="no-referrer"
                     onError={() => setBillImgErr(true)}
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
@@ -368,7 +368,7 @@ export const OverviewLanding: React.FC = () => {
               <div>
                 <p className="text-sm font-bold text-[#111418] dark:text-white">Ravi Sharma</p>
                 <p className="text-xs text-[#64748B] dark:text-[#8E96A4]">
-                  Proprietor · Sharma Dairy &amp; Kirana, Indore · 450+ SKUs
+                  Store Owner · Sharma Retail Store, Indore · 450+ Items
                 </p>
               </div>
             </div>

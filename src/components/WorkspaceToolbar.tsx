@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpRight,
-  ChevronRight,
   Minus,
   Moon,
   Plus,
@@ -14,7 +13,6 @@ import { useShop } from '../context/ShopContext';
 import { SHELF_LIFE_TABLE, diffDaysIso, formatShortDate } from '../data/shelfLife';
 import { AnimatedTooltip, MagneticButton } from './MotionPrimitives';
 import { ProductBadge } from './ProductBadge';
-import { PWAInstallButton } from './PWAControls';
 import avatarImg from '../assets/images/avatar_shopkeeper_1797004909295.jpg';
 
 interface WorkspaceToolbarProps {
@@ -25,7 +23,6 @@ interface WorkspaceToolbarProps {
 }
 
 export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
-  breadcrumb,
   title,
   subtitle,
   showSearch = true,
@@ -40,7 +37,6 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
     toggleTheme,
     globalSearch,
     setGlobalSearch,
-    dayOffset,
     virtualTodayIso,
     setActiveTab,
     recordSale,
@@ -105,29 +101,20 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
     <div className="border-b border-[#E2E8F0] dark:border-[#1E2227]">
       <div className="mx-auto max-w-[1380px] px-4 py-4 sm:px-6 lg:px-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Left: MediServe Breadcrumb + Bold Title + Quiet Status Subline */}
+          {/* Left: Clean Title + Quiet 1-line Subtitle */}
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#64748B] dark:text-[#7E8794]">
-              <span>Dukaan Dost</span>
-              <ChevronRight className="h-3 w-3 shrink-0" />
-              <span className="text-[#111418] dark:text-[#C4CBD6]">{breadcrumb}</span>
-            </div>
-            <h1 className="mt-1 font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#111418] dark:text-white leading-tight">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-[#111418] dark:text-white leading-tight">
               {title}
             </h1>
             <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#8E96A4] truncate">
-              {subtitle} ·{' '}
-              <span className="font-mono tabular-nums">
-                {formatShortDate(virtualTodayIso)}
-                {dayOffset > 0 ? ` (+${dayOffset}d)` : ''}
-              </span>
+              {subtitle}
             </p>
           </div>
 
-          {/* Right: Dark Rounded Search Input + EN/HI Toggle + Theme + Owner Profile */}
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {/* Right: Calm Search + EN/हिं + Theme + Profile */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {showSearch && (
-              <div ref={searchBoxRef} className="relative flex-1 sm:flex-initial sm:w-80">
+              <div ref={searchBoxRef} className="relative flex-1 sm:flex-initial sm:w-64">
                 <input
                   type="text"
                   value={globalSearch}
@@ -136,11 +123,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                     setGlobalSearch(e.target.value);
                     setSearchFocused(true);
                   }}
-                  placeholder={
-                    language === 'hi'
-                      ? 'सामान खोजें (Maggi, Dahi, Bread)...'
-                      : 'Search for items, stock, expiry...'
-                  }
+                  placeholder={language === 'hi' ? 'सामान खोजें...' : 'Search items...'}
                   className="w-full h-10 rounded-full border border-[#CBD5E1] dark:border-[#262B33] bg-white dark:bg-[#191D22] pl-4 pr-10 text-sm text-[#111418] dark:text-[#F3F5F7] placeholder:text-[#94A3B8] dark:placeholder:text-[#6E7785] focus:outline-none focus:border-[#0097B2] focus:ring-2 focus:ring-[#0097B2]/20 transition-all"
                 />
                 {globalSearch ? (
@@ -279,9 +262,6 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
               </div>
             )}
 
-            {/* Installable PWA Trigger */}
-            <PWAInstallButton />
-
             {/* Compact Language Switch */}
             <div className="hidden sm:inline-flex items-center rounded-lg border border-[#E2E8F0] dark:border-[#262B33] bg-white dark:bg-[#191D22] p-0.5">
               <button
@@ -304,7 +284,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                     : 'text-[#64748B] dark:text-[#8E96A4] hover:text-[#111418] dark:hover:text-white'
                 }`}
               >
-                हिन्दी
+                हिं
               </button>
             </div>
 
