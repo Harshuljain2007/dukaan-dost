@@ -62,6 +62,22 @@ export const SmartBillingView: React.FC = () => {
   const [redeemPoints, setRedeemPoints] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<POSInvoice | null>(null);
+  const [receiptTime, setReceiptTime] = useState('');
+  const [shopAddress, setShopAddress] = useState(() => {
+    try {
+      return localStorage.getItem('dukaan-dost-receipt-address') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [shopPhone, setShopPhone] = useState(() => {
+    try {
+      return localStorage.getItem('dukaan-dost-receipt-phone') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [editingReceiptInfo, setEditingReceiptInfo] = useState(false);
   const [activeFefoGuidance, setActiveFefoGuidance] = useState<FefoSellGuidance | null>(null);
 
   // Camera barcode scanner modal state
@@ -346,6 +362,9 @@ export const SmartBillingView: React.FC = () => {
       });
       if (inv) {
         setCompletedInvoice(inv);
+        setReceiptTime(
+          new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+        );
         setCart([]);
         setRedeemPoints(0);
       }
@@ -947,92 +966,240 @@ export const SmartBillingView: React.FC = () => {
         </div>
       )}
 
-      {/* Digital GST Receipt Modal */}
-      {completedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#24292E] bg-white dark:bg-[#15181C] p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[#1DD3B0]">
-                <CheckCircle2 className="h-5 w-5" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {language === 'hi' ? 'डिजिटल GST रसीद तैयार' : 'GST Digital Receipt'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCompletedInvoice(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      {/* Thermal Receipt Preview & Print Modal */}
+      {completedInvoice && (() => {
+        const shopDisplayName = (profile?.shopName || 'Dukaan Dost Store').trim();
+        const initials = shopDisplayName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('') || 'DD';
+        const effectiveHalfGst =
+          completedInvoice.subtotal > 0
+            ? Number(((completedInvoice.cgst / completedInvoice.subtotal) * 100).toFixed(1))
+            : 0;
+        const formattedTime =
+          receiptTime || new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
-            <div className="rounded-xl border border-slate-200 dark:border-[#282E35] bg-slate-50 dark:bg-[#111417] p-4 font-mono text-xs space-y-2 text-slate-800 dark:text-[#D5DBE3]">
-              <div className="text-center border-b border-dashed border-slate-300 dark:border-[#2E343D] pb-2">
-                <p className="font-bold text-sm text-slate-900 dark:text-white">
-                  {profile?.shopName || 'Dukaan Dost Smart Store'}
-                </p>
-                <p className="text-[10px] text-slate-500">TAX INVOICE · {completedInvoice.invoiceNumber}</p>
-                <p className="text-[10px] text-slate-500">
-                  {completedInvoice.dateIso} · {completedInvoice.customerName}
-                </p>
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="w-full max-w-[390px] rounded-2xl border border-slate-200 dark:border-[#24292E] bg-white dark:bg-[#15181C] p-5 shadow-2xl space-y-4 my-auto">
+              <div className="flex items-center justify-between no-print">
+                <div className="flex items-center gap-2 text-[#0B8770] dark:text-[#1DD3B0]">
+                  <CheckCircle2 className="h-5 w-5" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {language === 'hi' ? 'बिल तैयार है — प्रिंट करें' : 'Bill Ready to Print'}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingReceiptInfo((prev) => !prev)}
+                    className="text-[11px] font-semibold text-[#0097B2] hover:underline cursor-pointer"
+                  >
+                    {editingReceiptInfo
+                      ? language === 'hi' ? 'बंद करें' : 'Done'
+                      : language === 'hi' ? 'पता/फोन जोड़ें' : 'Edit Info'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompletedInvoice(null)}
+                    aria-label="Close receipt"
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
-              <div className="space-y-1">
-                {completedInvoice.items.map((it) => (
-                  <div key={it.itemId} className="flex justify-between">
-                    <span className="truncate pr-2">
-                      {it.name} ×{it.quantity} ({it.gstRate}%)
+
+              {editingReceiptInfo && (
+                <div className="no-print grid grid-cols-1 gap-2 rounded-xl border border-slate-200 dark:border-[#282E35] bg-slate-50 dark:bg-[#111417] p-3">
+                  <input
+                    type="text"
+                    value={shopAddress}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setShopAddress(val);
+                      try {
+                        localStorage.setItem('dukaan-dost-receipt-address', val);
+                      } catch {
+                        // ignore storage quota errors
+                      }
+                    }}
+                    placeholder={language === 'hi' ? 'दुकान का पता (वैकल्पिक)' : 'Shop address (optional)'}
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#2E343E] bg-white dark:bg-[#191D22] px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                  />
+                  <input
+                    type="tel"
+                    value={shopPhone}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setShopPhone(val);
+                      try {
+                        localStorage.setItem('dukaan-dost-receipt-phone', val);
+                      } catch {
+                        // ignore storage quota errors
+                      }
+                    }}
+                    placeholder={language === 'hi' ? 'फोन नंबर (वैकल्पिक)' : 'Phone number (optional)'}
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#2E343E] bg-white dark:bg-[#191D22] px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {/* Crisp White Thermal Receipt Paper Preview (exact print target) */}
+              <div
+                id="printable-thermal-receipt"
+                className="mx-auto w-full rounded-xl border border-slate-200 bg-white px-6 py-7 font-mono text-[#111827] shadow-sm"
+              >
+                {/* Centered Circular Monogram */}
+                <div className="flex flex-col items-center text-center">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#111827]">
+                    <span className="font-serif text-xl font-bold tracking-tight text-[#111827]">
+                      {initials}
                     </span>
-                    <span className="shrink-0">₹{Math.round(it.lineTotal)}</span>
                   </div>
-                ))}
-              </div>
-              <div className="border-t border-dashed border-slate-300 dark:border-[#2E343D] pt-2 space-y-1 text-[11px]">
-                <div className="flex justify-between">
-                  <span>Taxable Value</span>
-                  <span>₹{completedInvoice.subtotal.toFixed(2)}</span>
+                  <h4 className="mt-3 text-base font-extrabold uppercase tracking-wider text-[#111827] leading-snug">
+                    {shopDisplayName}
+                  </h4>
+                  {shopAddress.trim() && (
+                    <p className="mt-1 text-[11px] text-[#64748B] leading-snug">
+                      {shopAddress.trim()}
+                    </p>
+                  )}
+                  {shopPhone.trim() && (
+                    <p className="mt-0.5 text-[11px] text-[#64748B] tabular-nums">
+                      Ph: {shopPhone.trim()}
+                    </p>
+                  )}
                 </div>
-                <div className="flex justify-between">
-                  <span>CGST / SGST</span>
-                  <span>
-                    ₹{completedInvoice.cgst.toFixed(2)} / ₹{completedInvoice.sgst.toFixed(2)}
-                  </span>
-                </div>
-                {completedInvoice.loyaltyDiscount > 0 && (
-                  <div className="flex justify-between text-[#1DD3B0]">
-                    <span>Loyalty Discount</span>
-                    <span>-₹{completedInvoice.loyaltyDiscount}</span>
-                  </div>
-                )}
-                <div className="flex justify-between font-bold text-sm text-slate-900 dark:text-white pt-1">
-                  <span>TOTAL ({completedInvoice.paymentMode.toUpperCase()})</span>
-                  <span>₹{completedInvoice.grandTotal}</span>
-                </div>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <a
-                href={buildReceiptWhatsAppLink(completedInvoice)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1DD3B0] py-2.5 text-xs font-bold text-[#0D0F10] hover:opacity-90 transition-opacity"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>WhatsApp Receipt</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-[#2B3138] bg-slate-100 dark:bg-[#1D2228] py-2.5 text-xs font-bold text-slate-800 dark:text-white hover:border-[#0097B2] cursor-pointer"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                <span>Print GST Bill</span>
-              </button>
+                {/* Dashed Divider */}
+                <div className="my-4 border-t border-dashed border-[#94A3B8]" />
+
+                {/* Receipt Metadata */}
+                <div className="space-y-1.5 text-[12px] leading-relaxed">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155]">Date</span>
+                    <span className="tabular-nums text-[#111827]">{completedInvoice.dateIso}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155]">Time</span>
+                    <span className="tabular-nums text-[#111827]">{formattedTime}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155]">Receipt No</span>
+                    <span className="tabular-nums text-[#111827]">{completedInvoice.invoiceNumber}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155]">Customer</span>
+                    <span className="truncate text-right text-[#111827]">
+                      {completedInvoice.customerName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155]">Payment</span>
+                    <span className="uppercase text-[#111827]">{completedInvoice.paymentMode}</span>
+                  </div>
+                </div>
+
+                {/* Dashed Divider */}
+                <div className="my-4 border-t border-dashed border-[#94A3B8]" />
+
+                {/* Itemized Lines */}
+                <div className="space-y-2 text-[12px]">
+                  {completedInvoice.items.map((it) => (
+                    <div key={it.itemId} className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 flex-1 text-[#111827] leading-snug">
+                        {it.quantity} x {it.name}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-[#111827]">
+                        ₹{it.lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Dashed Divider */}
+                <div className="my-4 border-t border-dashed border-[#94A3B8]" />
+
+                {/* Totals Block */}
+                <div className="space-y-1.5 text-[12px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#111827]">SUBTOTAL</span>
+                    <span className="tabular-nums text-[#111827]">
+                      ₹{completedInvoice.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  {completedInvoice.cgst > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#111827]">
+                        CGST{effectiveHalfGst > 0 ? ` (${effectiveHalfGst}%)` : ''}
+                      </span>
+                      <span className="tabular-nums text-[#111827]">
+                        ₹{completedInvoice.cgst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  )}
+                  {completedInvoice.sgst > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#111827]">
+                        SGST{effectiveHalfGst > 0 ? ` (${effectiveHalfGst}%)` : ''}
+                      </span>
+                      <span className="tabular-nums text-[#111827]">
+                        ₹{completedInvoice.sgst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  )}
+                  {completedInvoice.loyaltyDiscount > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#111827]">DISCOUNT</span>
+                      <span className="tabular-nums text-[#111827]">
+                        -₹{completedInvoice.loyaltyDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 pt-2 text-base font-extrabold text-[#111827]">
+                    <span>TOTAL</span>
+                    <span className="tabular-nums">
+                      ₹{completedInvoice.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Dashed Divider */}
+                <div className="my-4 border-t border-dashed border-[#94A3B8]" />
+
+                {/* Footer Message */}
+                <p className="text-center text-[11px] uppercase tracking-wide text-[#64748B]">
+                  PLEASE VISIT US AGAIN. THANK YOU
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 no-print">
+                <a
+                  href={buildReceiptWhatsAppLink(completedInvoice)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1DD3B0] py-2.5 text-xs font-bold text-[#0D0F10] hover:opacity-90 transition-opacity"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{language === 'hi' ? 'WhatsApp भेजें' : 'WhatsApp Bill'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#111827] dark:bg-white py-2.5 text-xs font-bold text-white dark:text-[#111827] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>{language === 'hi' ? 'बिल प्रिंट करें' : 'Print Bill'}</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
